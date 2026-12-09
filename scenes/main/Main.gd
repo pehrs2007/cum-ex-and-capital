@@ -55,15 +55,6 @@ var _modal_actions: VBoxContainer
 
 
 func _ready() -> void:
-	_quant_lab_view = QuantLabView.new()
-	_quant_lab_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_quant_lab_view.visible = false
-	_views_stack.add_child(_quant_lab_view)
-	_quant_lab_view.module_certified.connect(func(_idx: int, total: int) -> void:
-		_show_toast("Econometrics Module Certified! Curriculum Progress: %d / 6" % total)
-		_refresh_hud(true)
-	)
-
 	_build_top_hud()
 	_build_diegetic_headers()
 	_build_desk_dock()
@@ -86,6 +77,19 @@ func _ready() -> void:
 
 	_set_active_view_nodes("MARKETS")
 	_refresh_hud(true)
+
+
+func _ensure_quant_lab() -> QuantLabView:
+	if _quant_lab_view == null:
+		_quant_lab_view = QuantLabView.new()
+		_quant_lab_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_quant_lab_view.visible = false
+		_views_stack.add_child(_quant_lab_view)
+		_quant_lab_view.module_certified.connect(func(_idx: int, total: int) -> void:
+			_show_toast("Econometrics Module Certified! Curriculum Progress: %d / 6" % total)
+			_refresh_hud(true)
+		)
+	return _quant_lab_view
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -508,7 +512,7 @@ func _get_view_node(tab_id: String) -> Control:
 		"PORTFOLIO":
 			return _portfolio_view
 		"QUANTLAB":
-			return _quant_lab_view
+			return _ensure_quant_lab()
 		_:
 			return _markets_view
 
@@ -519,7 +523,10 @@ func _set_active_view_nodes(tab_id: String) -> void:
 	_trade_view.visible = (tab_id == "TRADE")
 	_desk_view.visible = (tab_id == "DESK")
 	_portfolio_view.visible = (tab_id == "PORTFOLIO")
-	_quant_lab_view.visible = (tab_id == "QUANTLAB")
+	if tab_id == "QUANTLAB":
+		_ensure_quant_lab().visible = true
+	elif _quant_lab_view != null:
+		_quant_lab_view.visible = false
 
 	match tab_id:
 		"MARKETS":
@@ -577,7 +584,7 @@ func _refresh_hud(_force: bool = false) -> void:
 	var dock_desk_btn: Button = _dock_buttons["DESK"]
 	dock_desk_btn.text = "In-Tray (%d)" % ready_certs if ready_certs > 0 else "In-Tray: Dossier"
 
-	var cert_n: int = _quant_lab_view.get_certified_count()
+	var cert_n: int = _quant_lab_view.get_certified_count() if _quant_lab_view != null else 0
 	_pc_btn_quant.text = "QuantLab.exe (%d/6)" % cert_n
 	var dock_q_btn: Button = _dock_buttons["QUANTLAB"]
 	dock_q_btn.text = "Quant Lab (%d/6)" % cert_n

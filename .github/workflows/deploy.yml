@@ -45,7 +45,9 @@ jobs:
           ./godot --headless --verbose --export-release "Web" build/web/index.html
 
       - name: Add .nojekyll for GitHub Pages
-        run: touch build/web/.nojekyll
+        run: |
+          touch build/web/.nojekyll
+          sed -i "s/setStatusNotice(err.message);/setStatusNotice(err.message + '\\\\n' + (err.stack || ''));/" build/web/index.html
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
