@@ -1,68 +1,88 @@
 class_name OfficeScene
 extends Control
 
-## Full-screen first-person cozy pixel-art office desk.
-## Uses res://assets/office_desk.png with crisp nearest-neighbor rendering,
-## smooth camera zoom/pan tweens on click, subtle first-person mouse parallax,
-## and lightweight cozy 60 FPS animations (coffee steam, floating dust motes,
-## warm brass desk lamp, day/night window ambiance, PC tower LED, and click ripples).
+## Full-screen first-person cozy pixel-art office desk with animated hands.
+## Uses res://assets/office_desk.png (hand-free base) + res://assets/hand_left.png
+## and res://assets/hand_right.png so your first-person hands physically reach out,
+## type, click, grab folders, pick up the phone, sip coffee, flip the calendar,
+## and toggle the brass desk lamp.
 
 signal desk_item_clicked(action_id: String)
 signal cozy_toast(message: String)
 
 const BG_TEX: Texture2D = preload("res://assets/office_desk.png")
+const HAND_LEFT_TEX: Texture2D = preload("res://assets/hand_left.png")
+const HAND_RIGHT_TEX: Texture2D = preload("res://assets/hand_right.png")
 
-# Camera transform state (smoothly tweened on click + subtle parallax)
+# Rest positions (normalized 0..1 center of each hand sprite in 1024x576 space)
+const LEFT_HOME_UV: Vector2 = Vector2(0.332, 0.873)
+const RIGHT_HOME_UV: Vector2 = Vector2(0.781, 0.890)
+const LEFT_SIZE_UV: Vector2 = Vector2(180.0 / 1024.0, 146.0 / 576.0)
+const RIGHT_SIZE_UV: Vector2 = Vector2(180.0 / 1024.0, 126.0 / 576.0)
+
+# Camera transform state
 var _cam_scale: float = 1.0
-var _cam_focus: Vector2 = Vector2(0.5, 0.5) # Normalized focus point (0..1)
+var _cam_focus: Vector2 = Vector2(0.5, 0.5)
 var _cam_tween: Tween
 var _parallax: Vector2 = Vector2.ZERO
 var _target_parallax: Vector2 = Vector2.ZERO
+var _mouse_uv: Vector2 = Vector2(0.5, 0.5)
 var _is_zoomed: bool = false
+
+# Animated hand state (normalized UV + rotation radians)
+var _left_hand_uv: Vector2 = LEFT_HOME_UV
+var _right_hand_uv: Vector2 = RIGHT_HOME_UV
+var _left_hand_rot: float = 0.0
+var _right_hand_rot: float = 0.0
+var _left_hand_tween: Tween
+var _right_hand_tween: Tween
+var _hand_busy_left: bool = false
+var _hand_busy_right: bool = false
+var _typing_timer: float = 0.0
 
 # Cozy animation state
 var _time: float = 0.0
 var _lamp_on: bool = true
 var _lamp_alpha: float = 1.0
 var _hovered_id: String = ""
-var _hover_alpha: Dictionary = {} # action_id -> float (0..1 smooth fade)
-var _click_ripples: Array[Dictionary] = [] # {pos: Vector2, age: float, col: Color}
-var _steam_bursts: Array[Dictionary] = [] # Extra cozy steam puffs when coffee clicked
+var _hover_alpha: Dictionary = {}
+var _click_ripples: Array[Dictionary] = []
+var _steam_bursts: Array[Dictionary] = []
 var _dust_motes: Array[Dictionary] = []
 
 # Normalized (0..1) interactive desk hotspots matching assets/office_desk.png
 var _hotspots: Array[Dictionary] = [
 	{
 		"id": "MARKETS",
-		"label": "MONITOR — Market Quotes",
+		"label": "PC MONITOR — Market Quotes",
 		"rect": Rect2(0.270, 0.175, 0.280, 0.455),
 		"focus": Vector2(0.415, 0.380),
 		"zoom": 1.62,
 	},
 	{
 		"id": "TRADE",
-		"label": "KEYBOARD & PAD — Order Ticket",
+		"label": "KEYBOARD — Order Ticket",
 		"rect": Rect2(0.285, 0.695, 0.415, 0.245),
 		"focus": Vector2(0.440, 0.460),
 		"zoom": 1.48,
 	},
 	{
 		"id": "DESK",
-		"label": "WOODEN IN-TRAY — Corporate Actions",
+		"label": "WOODEN IN-TRAY — Paper Dossier",
 		"rect": Rect2(0.745, 0.280, 0.230, 0.365),
 		"focus": Vector2(0.845, 0.460),
 		"zoom": 1.52,
 	},
 	{
 		"id": "PORTFOLIO",
-		"label": "DESK PHONE — Book & Compliance",
+		"label": "DESK PHONE — Risk & Compliance",
 		"rect": Rect2(0.015, 0.550, 0.170, 0.265),
 		"focus": Vector2(0.145, 0.650),
 		"zoom": 1.48,
 	},
 	{
 		"id": "CALENDAR",
-		"label": "DESK CALENDAR — Skip to Next Ex-Date",
+		"label": "DESK CALENDAR — Skip to Ex-Date",
 		"rect": Rect2(0.108, 0.420, 0.098, 0.145),
 		"focus": Vector2(0.5, 0.5),
 		"zoom": 1.0,
@@ -116,12 +136,14 @@ func zoom_to_target(action_id: String) -> void:
 	_is_zoomed = (target_zoom > 1.01)
 	_hovered_id = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
-	_animate_camera(target_focus, target_zoom, 0.30)
+	_animate_camera(target_focus, target_zoom, 0.32)
+	_animate_hand_for_action(action_id)
 
 
 func zoom_out_to_desk() -> void:
 	_is_zoomed = false
 	_animate_camera(Vector2(0.5, 0.5), 1.0, 0.26)
+	_return_hands_home()
 
 
 func _animate_camera(target_focus: Vector2, target_zoom: float, duration: float) -> void:
@@ -135,12 +157,97 @@ func _animate_camera(target_focus: Vector2, target_zoom: float, duration: float)
 	_cam_tween.tween_property(self, "_cam_focus", target_focus, duration)
 
 
+func _animate_hand_for_action(action_id: String) -> void:
+	match action_id:
+		"MARKETS", "TRADE":
+			# Hands move to keyboard & mouse and type briskly
+			_typing_timer = 0.75
+			_reach_left_hand(LEFT_HOME_UV + Vector2(0.05, -0.05), 0.05, 0.16, false)
+			_reach_right_hand(RIGHT_HOME_UV + Vector2(-0.02, -0.04), -0.04, 0.16, false)
+		"DESK":
+			# Right hand reaches smoothly up to the wooden in-tray to pull the manila folder
+			_reach_right_hand(Vector2(0.84, 0.52), -0.22, 0.24, true)
+		"PORTFOLIO":
+			# Left hand reaches left to lift the desk phone handset
+			_reach_left_hand(Vector2(0.11, 0.68), 0.22, 0.24, true)
+		"COFFEE":
+			# Left hand reaches to coffee mug, lifts briefly, then returns
+			_reach_left_hand(Vector2(0.24, 0.74), 0.14, 0.22, true)
+		"LAMP":
+			# Left hand reaches up to tap the brass lamp switch, then returns
+			_reach_left_hand(Vector2(0.12, 0.48), 0.26, 0.22, true)
+		"CALENDAR":
+			# Left hand reaches up to flip the desk calendar, then returns
+			_reach_left_hand(Vector2(0.17, 0.54), 0.16, 0.20, true)
+
+
+func _reach_left_hand(target_uv: Vector2, target_rot: float, dur: float, auto_return: bool) -> void:
+	if _left_hand_tween != null and _left_hand_tween.is_valid():
+		_left_hand_tween.kill()
+	_hand_busy_left = true
+	_left_hand_tween = create_tween()
+	_left_hand_tween.set_trans(Tween.TRANS_CUBIC)
+	_left_hand_tween.set_ease(Tween.EASE_OUT)
+	_left_hand_tween.set_parallel(true)
+	_left_hand_tween.tween_property(self, "_left_hand_uv", target_uv, dur)
+	_left_hand_tween.tween_property(self, "_left_hand_rot", target_rot, dur)
+	if auto_return:
+		_left_hand_tween.chain().tween_interval(0.16)
+		_left_hand_tween.chain().set_parallel(true)
+		_left_hand_tween.tween_property(self, "_left_hand_uv", LEFT_HOME_UV, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		_left_hand_tween.tween_property(self, "_left_hand_rot", 0.0, 0.28)
+		_left_hand_tween.chain().tween_callback(func() -> void: _hand_busy_left = false)
+	else:
+		_left_hand_tween.chain().tween_callback(func() -> void: _hand_busy_left = false)
+
+
+func _reach_right_hand(target_uv: Vector2, target_rot: float, dur: float, auto_return: bool) -> void:
+	if _right_hand_tween != null and _right_hand_tween.is_valid():
+		_right_hand_tween.kill()
+	_hand_busy_right = true
+	_right_hand_tween = create_tween()
+	_right_hand_tween.set_trans(Tween.TRANS_CUBIC)
+	_right_hand_tween.set_ease(Tween.EASE_OUT)
+	_right_hand_tween.set_parallel(true)
+	_right_hand_tween.tween_property(self, "_right_hand_uv", target_uv, dur)
+	_right_hand_tween.tween_property(self, "_right_hand_rot", target_rot, dur)
+	if auto_return:
+		_right_hand_tween.chain().tween_interval(0.18)
+		_right_hand_tween.chain().set_parallel(true)
+		_right_hand_tween.tween_property(self, "_right_hand_uv", RIGHT_HOME_UV, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		_right_hand_tween.tween_property(self, "_right_hand_rot", 0.0, 0.28)
+		_right_hand_tween.chain().tween_callback(func() -> void: _hand_busy_right = false)
+	else:
+		_right_hand_tween.chain().tween_callback(func() -> void: _hand_busy_right = false)
+
+
+func _return_hands_home() -> void:
+	_typing_timer = 0.0
+	_reach_left_hand(LEFT_HOME_UV, 0.0, 0.24, false)
+	_reach_right_hand(RIGHT_HOME_UV, 0.0, 0.24, false)
+
+
 func _process(delta: float) -> void:
 	_time += delta
 
-	# Smooth first-person mouse parallax (disabled while zoomed into an app)
+	# Smooth first-person mouse parallax
 	var desired_p: Vector2 = Vector2.ZERO if _is_zoomed else _target_parallax
 	_parallax = _parallax.lerp(desired_p, minf(1.0, delta * 6.0))
+
+	# Smooth idle breathing + subtle mouse tracking for right hand when not reaching
+	if not _hand_busy_left and not _is_zoomed:
+		var breath_l: Vector2 = Vector2(0.0, sin(_time * 1.8) * 0.004)
+		_left_hand_uv = _left_hand_uv.lerp(LEFT_HOME_UV + breath_l, minf(1.0, delta * 8.0))
+		_left_hand_rot = lerpf(_left_hand_rot, 0.0, minf(1.0, delta * 8.0))
+
+	if not _hand_busy_right and not _is_zoomed:
+		var mouse_shift: Vector2 = (_mouse_uv - Vector2(0.5, 0.5)) * Vector2(0.032, 0.020)
+		var breath_r: Vector2 = Vector2(0.0, sin(_time * 1.8 + 0.6) * 0.003)
+		_right_hand_uv = _right_hand_uv.lerp(RIGHT_HOME_UV + mouse_shift + breath_r, minf(1.0, delta * 9.0))
+		_right_hand_rot = lerpf(_right_hand_rot, clampf(mouse_shift.x * 1.5, -0.06, 0.06), minf(1.0, delta * 9.0))
+
+	if _typing_timer > 0.0:
+		_typing_timer = maxf(0.0, _typing_timer - delta)
 
 	# Smooth lamp glow fade
 	var target_lamp: float = 1.0 if _lamp_on else 0.0
@@ -178,7 +285,8 @@ func _gui_input(event: InputEvent) -> void:
 		var mm: InputEventMouseMotion = event
 		if size.x > 1.0 and size.y > 1.0:
 			var norm_m: Vector2 = Vector2(mm.position.x / size.x, mm.position.y / size.y)
-			_target_parallax = (norm_m - Vector2(0.5, 0.5)) * Vector2(-12.0, -7.0)
+			_mouse_uv = norm_m
+			_target_parallax = (norm_m - Vector2(0.5, 0.5)) * Vector2(-10.0, -6.0)
 		var uv: Vector2 = _screen_to_uv(mm.position)
 		var found: String = ""
 		for hs: Dictionary in _hotspots:
@@ -205,9 +313,11 @@ func _gui_input(event: InputEvent) -> void:
 func _handle_hotspot_click(hid: String) -> void:
 	match hid:
 		"LAMP":
+			_animate_hand_for_action("LAMP")
 			_lamp_on = not _lamp_on
 			cozy_toast.emit("Desk lamp switched %s." % ("on" if _lamp_on else "off"))
 		"COFFEE":
+			_animate_hand_for_action("COFFEE")
 			for i: int in range(6):
 				_steam_bursts.append({
 					"age": -float(i) * 0.06,
@@ -216,8 +326,9 @@ func _handle_hotspot_click(hid: String) -> void:
 				})
 			cozy_toast.emit("Fresh black coffee. Quiet morning at the Frankfurt desk.")
 		"CALENDAR":
+			_animate_hand_for_action("CALENDAR")
 			MarketEngine.skip_to_next_ex_div()
-			cozy_toast.emit("Advanced calendar to upcoming dividend ex-date.")
+			cozy_toast.emit("Flipped desk calendar to upcoming dividend ex-date.")
 		_:
 			zoom_to_target(hid)
 			desk_item_clicked.emit(hid)
@@ -228,8 +339,7 @@ func _spawn_click_ripple(uv: Vector2, col: Color) -> void:
 
 
 func _get_draw_rect() -> Rect2:
-	# Maintain full coverage with smooth camera scale, focus pan, and subtle parallax
-	var base_w: float = size.x * 1.03 # Slight overscan so parallax never shows edges
+	var base_w: float = size.x * 1.03
 	var base_h: float = size.y * 1.03
 	var scaled_w: float = base_w * _cam_scale
 	var scaled_h: float = base_h * _cam_scale
@@ -239,7 +349,6 @@ func _get_draw_rect() -> Rect2:
 	var pos_x: float = (size.x * 0.5) - fx + _parallax.x
 	var pos_y: float = (size.y * 0.5) - fy + _parallax.y
 
-	# Clamp edges so background always fills viewport cleanly
 	pos_x = clampf(pos_x, size.x - scaled_w, 0.0)
 	pos_y = clampf(pos_y, size.y - scaled_h, 0.0)
 	return Rect2(Vector2(pos_x, pos_y), Vector2(scaled_w, scaled_h))
@@ -262,30 +371,31 @@ func _draw() -> void:
 
 	var dr: Rect2 = _get_draw_rect()
 
-	# 1. Crisp first-person pixel-art desk backdrop
+	# 1. Crisp first-person pixel-art desk backdrop (hand-free base)
 	draw_texture_rect(BG_TEX, dr, false)
 
-	# 2. Live subtle monitor screen activity (green/amber flicker & cursor when market open)
+	# 2. Live monitor activity & hardware LEDs
 	_draw_monitor_activity(dr)
-
-	# 3. PC tower blinking HDD LED & desk phone status LED
 	_draw_hardware_leds(dr)
 
-	# 4. In-tray subtle golden pulse when §45a WHT vouchers are ready to file
+	# 3. In-tray subtle golden pulse when §45a WHT vouchers are ready
 	_draw_intray_indicator(dr)
 
-	# 5. Cozy rising coffee steam (ambient + click bursts)
+	# 4. Cozy rising coffee steam
 	_draw_coffee_steam(dr)
 
-	# 6. Daytime window sunbeam & gently drifting dust motes
+	# 5. Daytime window sunbeam & gently drifting dust motes
 	_draw_daylight_and_motes(dr)
 
-	# 7. Warm brass desk lamp golden glow
+	# 6. Warm brass desk lamp golden glow
 	_draw_lamp_glow(dr)
 
-	# 8. Smooth hover highlights & floating tooltip labels
+	# 7. Hover highlights & tooltips (drawn under hands so hands feel truly in front!)
 	if not _is_zoomed:
 		_draw_hover_highlights(dr)
+
+	# 8. Animated First-Person Hands (left & right with soft drop shadow + sleeve anchor)
+	_draw_animated_hands(dr)
 
 	# 9. Smooth click ripple feedback
 	for rip: Dictionary in _click_ripples:
@@ -298,9 +408,59 @@ func _draw() -> void:
 		draw_arc(p, 8.0 + ease_t * 34.0, 0.0, TAU, 24, col, 2.0, true)
 
 
+func _draw_animated_hands(dr: Rect2) -> void:
+	var type_bob_l: Vector2 = Vector2.ZERO
+	var type_bob_r: Vector2 = Vector2.ZERO
+	if _typing_timer > 0.0:
+		type_bob_l = Vector2(sin(_time * 24.0) * 0.008, absf(sin(_time * 28.0)) * -0.012)
+		type_bob_r = Vector2(cos(_time * 22.0) * 0.006, absf(cos(_time * 26.0)) * -0.010)
+
+	_draw_single_hand(HAND_LEFT_TEX, _left_hand_uv + type_bob_l, LEFT_SIZE_UV, _left_hand_rot, true, dr)
+	_draw_single_hand(HAND_RIGHT_TEX, _right_hand_uv + type_bob_r, RIGHT_SIZE_UV, _right_hand_rot, false, dr)
+
+
+func _draw_single_hand(
+	tex: Texture2D,
+	center_uv: Vector2,
+	size_uv: Vector2,
+	rot: float,
+	is_left: bool,
+	dr: Rect2
+) -> void:
+	var center_px: Vector2 = _uv_to_screen(center_uv, dr)
+	var hand_sz: Vector2 = Vector2(size_uv.x * dr.size.x, size_uv.y * dr.size.y)
+
+	# Draw subtle shirt-sleeve forearm extending down to bottom edge when reaching up
+	var wrist_anchor: Vector2 = center_px + Vector2(-hand_sz.x * 0.28 if is_left else hand_sz.x * 0.25, hand_sz.y * 0.35)
+	var bottom_anchor: Vector2 = Vector2(
+		dr.position.x + (0.24 if is_left else 0.86) * dr.size.x,
+		dr.position.y + dr.size.y + 30.0
+	)
+	if wrist_anchor.y < dr.position.y + dr.size.y - 12.0:
+		var dir: Vector2 = (bottom_anchor - wrist_anchor).normalized()
+		var perp: Vector2 = Vector2(-dir.y, dir.x) * (hand_sz.x * 0.22)
+		var sleeve_poly := PackedVector2Array([
+			wrist_anchor - perp,
+			wrist_anchor + perp,
+			bottom_anchor + perp * 1.25,
+			bottom_anchor - perp * 1.25,
+		])
+		draw_colored_polygon(sleeve_poly, Color("cfd6dc"))
+		draw_line(wrist_anchor - perp, bottom_anchor - perp * 1.25, Color("484e54"), 2.0)
+		draw_line(wrist_anchor + perp, bottom_anchor + perp * 1.25, Color("484e54"), 2.0)
+
+	# Draw crisp hand sprite with transform (rotation + soft drop shadow)
+	draw_set_transform(center_px, rot, Vector2.ONE)
+	var local_rect := Rect2(-hand_sz * 0.5, hand_sz)
+	# Soft desk contact shadow
+	draw_texture_rect(tex, Rect2(local_rect.position + Vector2(3.0, 5.0), local_rect.size), false, Color(0.08, 0.05, 0.03, 0.28))
+	# Crisp hand sprite
+	draw_texture_rect(tex, local_rect, false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw_monitor_activity(dr: Rect2) -> void:
 	if not MarketEngine.is_equity_market_open():
-		# Subtle dim screen tint after market hours
 		var scr: Rect2 = Rect2(
 			_uv_to_screen(Vector2(0.287, 0.205), dr),
 			Vector2(0.250 * dr.size.x, 0.308 * dr.size.y)
@@ -308,7 +468,6 @@ func _draw_monitor_activity(dr: Rect2) -> void:
 		draw_rect(scr, Color(0.05, 0.08, 0.14, 0.22), true)
 		return
 
-	# Subtle live blinking cursor / spreadsheet cells inside the monitor window
 	var pulse: float = 0.5 + 0.5 * sin(_time * 3.5)
 	var cell_pos: Vector2 = _uv_to_screen(Vector2(0.365, 0.345), dr)
 	draw_rect(Rect2(cell_pos, Vector2(0.022 * dr.size.x, 0.014 * dr.size.y)), Color(0.22, 0.80, 0.46, 0.28 * pulse), true)
@@ -317,14 +476,12 @@ func _draw_monitor_activity(dr: Rect2) -> void:
 
 
 func _draw_hardware_leds(dr: Rect2) -> void:
-	# Dell PC tower power LED (steady soft blue-white) + HDD activity LED (flickering green)
 	var pwr: Vector2 = _uv_to_screen(Vector2(0.607, 0.478), dr)
 	draw_rect(Rect2(pwr, Vector2(3.0 * _cam_scale, 3.0 * _cam_scale)), Color(0.55, 0.85, 1.0, 0.85), true)
 	if fmod(_time * 7.0, 3.0) < 0.8:
 		var hdd: Vector2 = _uv_to_screen(Vector2(0.607, 0.494), dr)
 		draw_rect(Rect2(hdd, Vector2(3.0 * _cam_scale, 2.5 * _cam_scale)), Color(0.25, 0.90, 0.48, 0.85), true)
 
-	# Desk phone status LED (green normally, subtle warm amber pulse when compliance >= 55%)
 	var heat: float = SettlementEngine.audit_heat
 	var led_col: Color = ThemeHelper.COL_GREEN
 	if heat >= 55.0:
@@ -345,7 +502,6 @@ func _draw_intray_indicator(dr: Rect2) -> void:
 	if ready_certs <= 0:
 		return
 
-	# Gentle golden glow along the middle manila folder in the wooden in-tray
 	var pulse: float = 0.35 + 0.65 * (0.5 + 0.5 * sin(_time * 3.0))
 	var folder_r: Rect2 = Rect2(
 		_uv_to_screen(Vector2(0.790, 0.435), dr),
@@ -354,7 +510,6 @@ func _draw_intray_indicator(dr: Rect2) -> void:
 	draw_rect(folder_r, Color(0.95, 0.78, 0.32, 0.20 * pulse), true)
 	draw_rect(folder_r, Color(0.95, 0.78, 0.32, 0.75 * pulse), false, 1.5)
 
-	# Small crisp badge pill on tray corner
 	var bpos: Vector2 = _uv_to_screen(Vector2(0.925, 0.300), dr)
 	draw_rect(Rect2(bpos, Vector2(22.0, 18.0)), ThemeHelper.COL_GREEN.darkened(0.25), true)
 	draw_rect(Rect2(bpos, Vector2(22.0, 18.0)), ThemeHelper.COL_TEXT, false, 1.0)
@@ -363,7 +518,6 @@ func _draw_intray_indicator(dr: Rect2) -> void:
 
 func _draw_coffee_steam(dr: Rect2) -> void:
 	var cup_top: Vector2 = _uv_to_screen(Vector2(0.232, 0.672), dr)
-	# 7 cozy curling steam wisps
 	for i: int in range(7):
 		var cycle: float = fmod(_time * 0.34 + float(i) * 0.143, 1.0)
 		var rise: float = cycle * 0.115 * dr.size.y
@@ -373,7 +527,6 @@ func _draw_coffee_steam(dr: Rect2) -> void:
 		var p: Vector2 = cup_top + Vector2(sway + (float(i % 3) - 1.0) * 5.0 * _cam_scale, -rise)
 		draw_rect(Rect2(p - Vector2(sz * 0.5, sz * 0.5), Vector2(sz, sz * 0.7)), Color(0.96, 0.94, 0.90, alpha), true)
 
-	# Extra steam puffs when coffee mug was clicked
 	for b: Dictionary in _steam_bursts:
 		var age: float = float(b["age"])
 		if age < 0.0:
@@ -390,18 +543,13 @@ func _draw_coffee_steam(dr: Rect2) -> void:
 func _draw_daylight_and_motes(dr: Rect2) -> void:
 	var hour: int = MarketEngine.current_tick % 24
 
-	# Subtle room day/night color grading
 	if hour >= 19 or hour < 6:
-		# Cozy evening / night twilight blue tint
 		draw_rect(dr, Color(0.06, 0.10, 0.22, 0.34), true)
 	elif hour >= 16 and hour < 19:
-		# Warm golden hour afternoon tint
 		draw_rect(dr, Color(0.95, 0.62, 0.25, 0.10), true)
 	elif hour >= 6 and hour < 9:
-		# Soft morning rose-gold tint
 		draw_rect(dr, Color(0.92, 0.74, 0.56, 0.07), true)
 
-	# Sunbeams & floating dust motes during daytime (07:00..17:59)
 	if hour >= 7 and hour < 18:
 		var beam_col := Color(1.0, 0.96, 0.82, 0.055)
 		var poly := PackedVector2Array([
@@ -431,7 +579,6 @@ func _draw_lamp_glow(dr: Rect2) -> void:
 	var flicker: float = 0.96 + 0.04 * sin(_time * 4.2)
 	var bulb: Vector2 = _uv_to_screen(Vector2(0.155, 0.255), dr)
 
-	# Soft layered warm golden light cone from brass lamp
 	draw_circle(bulb, 44.0 * _cam_scale, Color(1.0, 0.88, 0.52, 0.14 * strength * flicker))
 	draw_circle(bulb + Vector2(8.0 * _cam_scale, 38.0 * _cam_scale), 95.0 * _cam_scale, Color(1.0, 0.82, 0.42, 0.09 * strength * flicker))
 	draw_circle(bulb + Vector2(18.0 * _cam_scale, 105.0 * _cam_scale), 160.0 * _cam_scale, Color(1.0, 0.78, 0.36, 0.06 * strength * flicker))
@@ -449,24 +596,18 @@ func _draw_hover_highlights(dr: Rect2) -> void:
 		var sz: Vector2 = Vector2(r_uv.size.x * dr.size.x, r_uv.size.y * dr.size.y)
 		var sr: Rect2 = Rect2(p0, sz)
 
-		# Soft warm highlight fill + crisp corner brackets
 		draw_rect(sr, Color(1.0, 0.90, 0.58, 0.12 * a), true)
 		var col := Color(1.0, 0.86, 0.48, 0.90 * a)
 		var cl: float = 12.0
-		# Top-left
 		draw_line(p0, p0 + Vector2(cl, 0), col, 2.0)
 		draw_line(p0, p0 + Vector2(0, cl), col, 2.0)
-		# Top-right
 		draw_line(p0 + Vector2(sz.x, 0), p0 + Vector2(sz.x - cl, 0), col, 2.0)
 		draw_line(p0 + Vector2(sz.x, 0), p0 + Vector2(sz.x, cl), col, 2.0)
-		# Bottom-left
 		draw_line(p0 + Vector2(0, sz.y), p0 + Vector2(cl, sz.y), col, 2.0)
 		draw_line(p0 + Vector2(0, sz.y), p0 + Vector2(0, sz.y - cl), col, 2.0)
-		# Bottom-right
 		draw_line(p0 + sz, p0 + sz - Vector2(cl, 0), col, 2.0)
 		draw_line(p0 + sz, p0 + sz - Vector2(0, cl), col, 2.0)
 
-		# Floating pixel-art tooltip pill
 		if a > 0.25:
 			var lbl: String = String(hs["label"])
 			var tw: float = font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 14.0

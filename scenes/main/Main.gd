@@ -1,8 +1,10 @@
 extends Control
 
 ## First-person institutional workstation shell for Rhein-Main Capital AG.
-## Full-screen cozy pixel-art desk with smooth zoom/pan click transitions,
-## animated workstation window overlays, and tactile button animations.
+## Diegetic GUIs dynamically match whatever physical object you click on the desk:
+## - Monitor / Keyboard -> Classic Windows 2000/XP Office PC GUI
+## - Wooden In-Tray     -> Physical Manila Folder & Cream Bond Paper Dossier
+## - Grey Desk Phone    -> Office Phone LCD Header & Printed Risk Ledger
 
 @onready var _office_scene: OfficeScene = $OfficeScene
 @onready var _app_backdrop: ColorRect = $AppBackdrop
@@ -21,11 +23,20 @@ var _active_tab: String = "MARKETS"
 var _panel_open: bool = false
 var _last_speed_mult: int = -1
 var _last_hud_ms: int = 0
-var _nav_buttons: Dictionary = {}
 var _dock_buttons: Dictionary = {}
 var _speed_buttons: Dictionary = {}
 var _panel_tween: Tween
 var _toast_tween: Tween
+
+# Diegetic window header containers (swapped depending on PC / Paper / Phone)
+var _pc_header: VBoxContainer
+var _pc_title_lbl: Label
+var _pc_btn_quotes: Button
+var _pc_btn_order: Button
+var _paper_header: PanelContainer
+var _paper_title_lbl: Label
+var _phone_header: PanelContainer
+var _phone_lcd_lbl: Label
 
 var _nw_lbl: Label
 var _time_lbl: Label
@@ -42,15 +53,11 @@ var _modal_actions: VBoxContainer
 
 func _ready() -> void:
 	_build_top_hud()
-	_build_window_bar()
+	_build_diegetic_headers()
 	_build_desk_dock()
 	_build_toast()
 	_build_modal_overlay()
 
-	_app_window.add_theme_stylebox_override(
-		"panel",
-		ThemeHelper.make_panel_style(Color(0.082, 0.094, 0.114, 0.96), ThemeHelper.COL_GOLD, 0, 2, 10)
-	)
 	_app_backdrop.gui_input.connect(_on_backdrop_input)
 
 	_office_scene.desk_item_clicked.connect(_open_app_tab)
@@ -167,37 +174,166 @@ func _build_top_hud() -> void:
 	_update_speed_styles()
 
 
-func _build_window_bar() -> void:
-	var tabs: Array[Dictionary] = [
-		{"id": "MARKETS", "label": "QUOTES"},
-		{"id": "TRADE", "label": "ORDER"},
-		{"id": "DESK", "label": "CORP ACTIONS"},
-		{"id": "PORTFOLIO", "label": "BOOK & RISK"},
-	]
-	for t: Dictionary in tabs:
-		var tab_id: String = String(t["id"])
-		var btn := Button.new()
-		btn.text = String(t["label"])
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0.0, 28.0)
-		btn.add_theme_font_size_override("font_size", 11)
-		btn.pressed.connect(func() -> void:
-			_bounce_control(btn)
-			_open_app_tab(tab_id)
-		)
-		_window_bar.add_child(btn)
-		_nav_buttons[tab_id] = btn
+func _build_diegetic_headers() -> void:
+	# 1. Classic Office PC OS Header (Windows 2000 / XP style titlebar + toolbar)
+	_pc_header = VBoxContainer.new()
+	_pc_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pc_header.add_theme_constant_override("separation", 3)
+	_window_bar.add_child(_pc_header)
 
-	var btn_back := Button.new()
-	btn_back.text = "<- DESK [ESC]"
-	btn_back.custom_minimum_size = Vector2(106.0, 28.0)
-	btn_back.add_theme_font_size_override("font_size", 11)
-	ThemeHelper.style_button(btn_back, ThemeHelper.COL_SURFACE_ALT, ThemeHelper.COL_GOLD, ThemeHelper.COL_GOLD)
-	btn_back.pressed.connect(func() -> void:
-		_bounce_control(btn_back)
+	var title_bar := PanelContainer.new()
+	title_bar.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_PC_TITLE, ThemeHelper.COL_PC_DARK, 0, 1, 4))
+	_pc_header.add_child(title_bar)
+
+	var tb_hb := HBoxContainer.new()
+	tb_hb.add_theme_constant_override("separation", 4)
+	title_bar.add_child(tb_hb)
+
+	_pc_title_lbl = Label.new()
+	_pc_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pc_title_lbl.add_theme_font_size_override("font_size", 11)
+	_pc_title_lbl.add_theme_color_override("font_color", Color.WHITE)
+	tb_hb.add_child(_pc_title_lbl)
+
+	for sym: String in ["_", "[]", "X"]:
+		var wb := Button.new()
+		wb.text = sym
+		wb.custom_minimum_size = Vector2(22.0, 20.0)
+		wb.add_theme_font_size_override("font_size", 10)
+		ThemeHelper.style_button(wb, ThemeHelper.COL_PC_CHROME, ThemeHelper.COL_PC_DARK, ThemeHelper.COL_INK)
+		if sym == "X" or sym == "_":
+			wb.pressed.connect(func() -> void:
+				_bounce_control(wb)
+				_close_app_panel()
+			)
+		tb_hb.add_child(wb)
+
+	var menu_bar := HBoxContainer.new()
+	menu_bar.add_theme_constant_override("separation", 6)
+	_pc_header.add_child(menu_bar)
+
+	var menu_lbl := Label.new()
+	menu_lbl.text = "File   View   Orders   Market   Help"
+	menu_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_lbl.add_theme_font_size_override("font_size", 10)
+	menu_lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK)
+	menu_bar.add_child(menu_lbl)
+
+	_pc_btn_quotes = Button.new()
+	_pc_btn_quotes.text = "Quotes.exe"
+	_pc_btn_quotes.custom_minimum_size = Vector2(90.0, 22.0)
+	_pc_btn_quotes.add_theme_font_size_override("font_size", 10)
+	_pc_btn_quotes.pressed.connect(func() -> void:
+		_bounce_control(_pc_btn_quotes)
+		_open_app_tab("MARKETS")
+	)
+	menu_bar.add_child(_pc_btn_quotes)
+
+	_pc_btn_order = Button.new()
+	_pc_btn_order.text = "OrderTicket.exe"
+	_pc_btn_order.custom_minimum_size = Vector2(106.0, 22.0)
+	_pc_btn_order.add_theme_font_size_override("font_size", 10)
+	_pc_btn_order.pressed.connect(func() -> void:
+		_bounce_control(_pc_btn_order)
+		_open_app_tab("TRADE")
+	)
+	menu_bar.add_child(_pc_btn_order)
+
+	# 2. Physical Manila Folder Tab Header (Wooden In-Tray Paper Dossier)
+	_paper_header = PanelContainer.new()
+	_paper_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_paper_header.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_PAPER_ALT, ThemeHelper.COL_MANILA_EDGE, 0, 1, 5))
+	_window_bar.add_child(_paper_header)
+
+	var ph_hb := HBoxContainer.new()
+	ph_hb.add_theme_constant_override("separation", 8)
+	_paper_header.add_child(ph_hb)
+
+	_paper_title_lbl = Label.new()
+	_paper_title_lbl.text = "DOSSIER §45a-EStG  |  CLEARSTREAM T+2 CORPORATE ACTIONS & LENDING"
+	_paper_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_paper_title_lbl.add_theme_font_size_override("font_size", 11)
+	_paper_title_lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK)
+	ph_hb.add_child(_paper_title_lbl)
+
+	var btn_close_paper := Button.new()
+	btn_close_paper.text = "RETURN TO IN-TRAY [ESC]"
+	btn_close_paper.custom_minimum_size = Vector2(154.0, 24.0)
+	btn_close_paper.add_theme_font_size_override("font_size", 10)
+	ThemeHelper.style_button(btn_close_paper, ThemeHelper.COL_PAPER, ThemeHelper.COL_STAMP_NAVY, ThemeHelper.COL_STAMP_NAVY)
+	btn_close_paper.pressed.connect(func() -> void:
+		_bounce_control(btn_close_paper)
 		_close_app_panel()
 	)
-	_window_bar.add_child(btn_back)
+	ph_hb.add_child(btn_close_paper)
+
+	# 3. Physical Grey Desk Phone LCD Header (Book & Compliance Ledger)
+	_phone_header = PanelContainer.new()
+	_phone_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_phone_header.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_PHONE_BODY, Color("20252b"), 0, 1, 5))
+	_window_bar.add_child(_phone_header)
+
+	var phone_hb := HBoxContainer.new()
+	phone_hb.add_theme_constant_override("separation", 8)
+	_phone_header.add_child(phone_hb)
+
+	var lcd_panel := PanelContainer.new()
+	lcd_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lcd_panel.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_PHONE_LCD, Color("2c362c"), 0, 1, 4))
+	phone_hb.add_child(lcd_panel)
+
+	_phone_lcd_lbl = Label.new()
+	_phone_lcd_lbl.text = "LINE 1 ACTIVE · EXT. 4412 · RISK, CUSTODY & COMPLIANCE DESK"
+	_phone_lcd_lbl.add_theme_font_size_override("font_size", 11)
+	_phone_lcd_lbl.add_theme_color_override("font_color", Color("182418"))
+	lcd_panel.add_child(_phone_lcd_lbl)
+
+	var btn_hangup := Button.new()
+	btn_hangup.text = "HANG UP [ESC]"
+	btn_hangup.custom_minimum_size = Vector2(114.0, 24.0)
+	btn_hangup.add_theme_font_size_override("font_size", 10)
+	ThemeHelper.style_button(btn_hangup, Color(0.58, 0.18, 0.18, 1.0), Color(0.85, 0.40, 0.40, 1.0), Color.WHITE)
+	btn_hangup.pressed.connect(func() -> void:
+		_bounce_control(btn_hangup)
+		_close_app_panel()
+	)
+	phone_hb.add_child(btn_hangup)
+
+
+func _apply_diegetic_frame(tab_id: String) -> void:
+	var is_pc: bool = (tab_id == "MARKETS" or tab_id == "TRADE")
+	var is_paper: bool = (tab_id == "DESK")
+	var is_phone: bool = (tab_id == "PORTFOLIO")
+
+	_pc_header.visible = is_pc
+	_paper_header.visible = is_paper
+	_phone_header.visible = is_phone
+
+	if is_pc:
+		_app_window.add_theme_stylebox_override("panel", ThemeHelper.make_bevel_style(ThemeHelper.COL_PC_CHROME, 6, false))
+		_pc_title_lbl.text = "Rhein-Main Workstation v4.3 — [%s]" % ("Quotes.exe" if tab_id == "MARKETS" else "OrderTicket.exe")
+		ThemeHelper.style_button(
+			_pc_btn_quotes,
+			ThemeHelper.COL_PC_LIGHT if tab_id == "MARKETS" else ThemeHelper.COL_PC_CHROME,
+			ThemeHelper.COL_PC_DARK,
+			ThemeHelper.COL_INK
+		)
+		ThemeHelper.style_button(
+			_pc_btn_order,
+			ThemeHelper.COL_PC_LIGHT if tab_id == "TRADE" else ThemeHelper.COL_PC_CHROME,
+			ThemeHelper.COL_PC_DARK,
+			ThemeHelper.COL_INK
+		)
+	elif is_paper:
+		_app_window.add_theme_stylebox_override(
+			"panel",
+			ThemeHelper.make_panel_style(ThemeHelper.COL_MANILA, ThemeHelper.COL_MANILA_EDGE, 0, 2, 10)
+		)
+	elif is_phone:
+		_app_window.add_theme_stylebox_override(
+			"panel",
+			ThemeHelper.make_panel_style(ThemeHelper.COL_PHONE_BODY, Color("20252b"), 0, 2, 8)
+		)
 
 
 func _build_desk_dock() -> void:
@@ -210,10 +346,10 @@ func _build_desk_dock() -> void:
 	_desk_dock.add_child(hb)
 
 	var items: Array[Dictionary] = [
-		{"id": "MARKETS", "label": "Monitor: Quotes"},
-		{"id": "TRADE", "label": "Pad: Order"},
-		{"id": "DESK", "label": "In-Tray: Corp Actions"},
-		{"id": "PORTFOLIO", "label": "Phone: Book"},
+		{"id": "MARKETS", "label": "PC: Quotes"},
+		{"id": "TRADE", "label": "PC: Order"},
+		{"id": "DESK", "label": "In-Tray: Paper Dossier"},
+		{"id": "PORTFOLIO", "label": "Phone: Risk Ledger"},
 	]
 	for it: Dictionary in items:
 		var tab_id: String = String(it["id"])
@@ -278,24 +414,23 @@ func _open_app_tab(tab_id: String) -> void:
 	var was_open: bool = _panel_open
 	_panel_open = true
 	_set_active_view_nodes(tab_id)
+	_apply_diegetic_frame(tab_id)
 	_office_scene.zoom_to_target(tab_id)
 
 	if was_open:
-		# Smooth subtle cross-fade when switching between open workstation tabs
 		var active_node: Control = _get_view_node(tab_id)
 		active_node.modulate.a = 0.0
 		var tw: Tween = create_tween()
 		tw.tween_property(active_node, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		return
 
-	# Smoothly zoom & fade open the workstation window overlay
 	_app_backdrop.visible = true
 	_app_backdrop.modulate.a = 0.0
 	_app_window_margin.visible = true
 	_app_window.modulate.a = 0.0
 	var win_sz: Vector2 = _app_window.size if _app_window.size.x > 10.0 else Vector2(maxf(200.0, size.x - 96.0), maxf(200.0, size.y - 58.0))
 	_app_window.pivot_offset = win_sz * 0.5
-	_app_window.scale = Vector2(0.91, 0.91)
+	_app_window.scale = Vector2(0.90, 0.90)
 	_desk_dock.visible = false
 
 	if _panel_tween != null and _panel_tween.is_valid():
@@ -304,9 +439,10 @@ func _open_app_tab(tab_id: String) -> void:
 	_panel_tween.set_parallel(true)
 	_panel_tween.set_trans(Tween.TRANS_CUBIC)
 	_panel_tween.set_ease(Tween.EASE_OUT)
-	_panel_tween.tween_property(_app_backdrop, "modulate:a", 1.0, 0.24)
-	_panel_tween.tween_property(_app_window, "modulate:a", 1.0, 0.24)
-	_panel_tween.tween_property(_app_window, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_BACK)
+	# Brief 0.10s lead-in so you see the hand reaching for the object before the GUI unfolds!
+	_panel_tween.tween_property(_app_backdrop, "modulate:a", 1.0, 0.24).set_delay(0.08)
+	_panel_tween.tween_property(_app_window, "modulate:a", 1.0, 0.24).set_delay(0.08)
+	_panel_tween.tween_property(_app_window, "scale", Vector2.ONE, 0.28).set_delay(0.08).set_trans(Tween.TRANS_BACK)
 
 
 func _close_app_panel() -> void:
@@ -323,7 +459,7 @@ func _close_app_panel() -> void:
 	_panel_tween.set_ease(Tween.EASE_IN)
 	_panel_tween.tween_property(_app_backdrop, "modulate:a", 0.0, 0.18)
 	_panel_tween.tween_property(_app_window, "modulate:a", 0.0, 0.18)
-	_panel_tween.tween_property(_app_window, "scale", Vector2(0.93, 0.93), 0.18)
+	_panel_tween.tween_property(_app_window, "scale", Vector2(0.92, 0.92), 0.18)
 	_panel_tween.chain().tween_callback(func() -> void:
 		_app_backdrop.visible = false
 		_app_window_margin.visible = false
@@ -361,16 +497,6 @@ func _set_active_view_nodes(tab_id: String) -> void:
 		"PORTFOLIO":
 			if _portfolio_view.has_method("refresh_if_dirty"):
 				_portfolio_view.call("refresh_if_dirty")
-
-	for tid: String in _nav_buttons.keys():
-		var btn: Button = _nav_buttons[tid]
-		var active: bool = (tid == tab_id)
-		ThemeHelper.style_button(
-			btn,
-			ThemeHelper.COL_CYAN.darkened(0.65) if active else ThemeHelper.COL_SURFACE_ALT,
-			ThemeHelper.COL_CYAN if active else ThemeHelper.COL_BORDER,
-			ThemeHelper.COL_TEXT if active else ThemeHelper.COL_MUTED
-		)
 
 
 func _on_asset_selected(symbol: String) -> void:
@@ -413,10 +539,8 @@ func _refresh_hud(_force: bool = false) -> void:
 	for deal: Dictionary in SettlementEngine.active_deals:
 		if String(deal["status"]) == "CERTS_ISSUED":
 			ready_certs += 1
-	var desk_btn: Button = _nav_buttons["DESK"]
-	desk_btn.text = "CORP ACTIONS (%d)" % ready_certs if ready_certs > 0 else "CORP ACTIONS"
 	var dock_desk_btn: Button = _dock_buttons["DESK"]
-	dock_desk_btn.text = "In-Tray (%d)" % ready_certs if ready_certs > 0 else "In-Tray: Corp Actions"
+	dock_desk_btn.text = "In-Tray: Dossier (%d)" % ready_certs if ready_certs > 0 else "In-Tray: Paper Dossier"
 
 	_update_speed_styles()
 
@@ -434,7 +558,7 @@ func _build_modal_overlay() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(460.0, 0.0)
-	card.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE, ThemeHelper.COL_GOLD, 0, 2, 16))
+	card.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_PAPER, ThemeHelper.COL_STAMP_RED, 0, 2, 16))
 	center.add_child(card)
 
 	var vb := VBoxContainer.new()
@@ -444,13 +568,13 @@ func _build_modal_overlay() -> void:
 	_modal_title = Label.new()
 	_modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modal_title.add_theme_font_size_override("font_size", 15)
-	_modal_title.add_theme_color_override("font_color", ThemeHelper.COL_GOLD)
+	_modal_title.add_theme_color_override("font_color", ThemeHelper.COL_STAMP_RED)
 	vb.add_child(_modal_title)
 
 	_modal_body = Label.new()
 	_modal_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_modal_body.add_theme_font_size_override("font_size", 12)
-	_modal_body.add_theme_color_override("font_color", ThemeHelper.COL_TEXT)
+	_modal_body.add_theme_color_override("font_color", ThemeHelper.COL_INK)
 	vb.add_child(_modal_body)
 
 	_modal_actions = VBoxContainer.new()
@@ -460,7 +584,7 @@ func _build_modal_overlay() -> void:
 
 func _on_margin_call(health: float) -> void:
 	_alert_banner.visible = true
-	_alert_banner.text = "MARGIN NOTICE: Coverage %.2fx — Reduce leveraged exposure in Book & Risk." % health
+	_alert_banner.text = "MARGIN NOTICE: Coverage %.2fx — Reduce leveraged exposure in Risk Ledger." % health
 
 
 func _on_rug_pull(symbol: String, loss_usd: float) -> void:
@@ -470,7 +594,7 @@ func _on_rug_pull(symbol: String, loss_usd: float) -> void:
 
 func _on_dawn_raid(raid_info: Dictionary) -> void:
 	_modal_backdrop.visible = true
-	_modal_title.text = "FORMAL AUDIT NOTICE — BZSt & STAATSANWALTSCHAFT"
+	_modal_title.text = "OFFICIAL NOTICE — BZSt & STAATSANWALTSCHAFT"
 	var fine: float = float(raid_info["clawback_fine"])
 	_modal_body.text = (
 		"Compliance review has escalated to a formal tax investigation into duplicate §45a EStG withholding tax vouchers. Domestic clearing accounts are temporarily restricted pending reconciliation.\n\n" +
@@ -489,9 +613,9 @@ func _on_dawn_raid(raid_info: Dictionary) -> void:
 
 	var btn_settle := Button.new()
 	btn_settle.text = "SETTLE TAX ASSESSMENT & PENALTIES (%s)" % ThemeHelper.format_usd(fine)
-	btn_settle.custom_minimum_size = Vector2(0.0, 42.0)
+	btn_settle.custom_minimum_size = Vector2(0.0, 40.0)
 	btn_settle.disabled = not bool(raid_info["can_settle"])
-	ThemeHelper.style_button(btn_settle, ThemeHelper.COL_GOLD.darkened(0.65), ThemeHelper.COL_GOLD)
+	ThemeHelper.style_button(btn_settle, Color(0.95, 0.89, 0.72, 1.0), ThemeHelper.COL_MANILA_EDGE, ThemeHelper.COL_INK)
 	btn_settle.pressed.connect(func() -> void:
 		SettlementEngine.resolve_dawn_raid("SETTLE")
 		_modal_backdrop.visible = false
@@ -500,9 +624,9 @@ func _on_dawn_raid(raid_info: Dictionary) -> void:
 
 	var btn_flee := Button.new()
 	btn_flee.text = "WIND DOWN DESK & RELOCATE TO ZURICH ENTITY (Need $125K Reserve + Lv1)"
-	btn_flee.custom_minimum_size = Vector2(0.0, 42.0)
+	btn_flee.custom_minimum_size = Vector2(0.0, 40.0)
 	btn_flee.disabled = not bool(raid_info["can_flee"])
-	ThemeHelper.style_button(btn_flee, ThemeHelper.COL_CYAN.darkened(0.65), ThemeHelper.COL_CYAN)
+	ThemeHelper.style_button(btn_flee, Color(0.84, 0.89, 0.95, 1.0), ThemeHelper.COL_STAMP_NAVY, ThemeHelper.COL_STAMP_NAVY)
 	btn_flee.pressed.connect(func() -> void:
 		SettlementEngine.resolve_dawn_raid("FLEE")
 		_modal_backdrop.visible = false
@@ -511,8 +635,8 @@ func _on_dawn_raid(raid_info: Dictionary) -> void:
 
 	var btn_prison := Button.new()
 	btn_prison.text = "CONTEST ASSESSMENT IN COURT (END CAREER)"
-	btn_prison.custom_minimum_size = Vector2(0.0, 42.0)
-	ThemeHelper.style_button(btn_prison, ThemeHelper.COL_RED.darkened(0.65), ThemeHelper.COL_RED)
+	btn_prison.custom_minimum_size = Vector2(0.0, 40.0)
+	ThemeHelper.style_button(btn_prison, Color(0.95, 0.85, 0.85, 1.0), ThemeHelper.COL_STAMP_RED, ThemeHelper.COL_STAMP_RED)
 	btn_prison.pressed.connect(func() -> void:
 		SettlementEngine.resolve_dawn_raid("PRISON")
 		_show_game_over_modal()
@@ -537,8 +661,8 @@ func _show_game_over_modal() -> void:
 
 	var btn_restart := Button.new()
 	btn_restart.text = "START NEW DESK CAREER"
-	btn_restart.custom_minimum_size = Vector2(0.0, 44.0)
-	ThemeHelper.style_button(btn_restart, ThemeHelper.COL_GREEN.darkened(0.60), ThemeHelper.COL_GREEN)
+	btn_restart.custom_minimum_size = Vector2(0.0, 42.0)
+	ThemeHelper.style_button(btn_restart, Color(0.84, 0.93, 0.85, 1.0), ThemeHelper.COL_STAMP_GREEN, ThemeHelper.COL_STAMP_GREEN)
 	btn_restart.pressed.connect(func() -> void:
 		SaveManager.reset_new_game()
 		_modal_backdrop.visible = false

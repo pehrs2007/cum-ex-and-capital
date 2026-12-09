@@ -1,9 +1,8 @@
 extends ScrollContainer
 
-## Book & Risk View: Desk P&L, margin ratio, compliance review index,
-## Zurich/Luxembourg custody reserve, open positions, pending orders,
-## liquidity pools, save controls, and institutional audit log.
-## Optimized with visibility gating, throttling, and structural dirty checks.
+## Printed Risk & Compliance Ledger (Opened via Grey Desk Phone).
+## Styled as physical off-white accounting ledger sheets with charcoal ink figures,
+## Zurich custody wire instructions, open positions, and audit trail.
 
 var _dirty: bool = true
 var _last_refresh_ms: int = 0
@@ -68,11 +67,11 @@ func _build_ui() -> void:
 	_root_vb.add_theme_constant_override("separation", 8)
 	add_child(_root_vb)
 
-	# 1. Book Summary & Risk Metrics
-	var risk_vb := _make_section_card("BOOK SUMMARY & COMPLIANCE")
+	# 1. Book Summary & Compliance Sheet
+	var risk_vb := _make_ledger_section("LEDGER — BOOK SUMMARY & COMPLIANCE")
 	_summary_lbl = Label.new()
-	_summary_lbl.add_theme_font_size_override("font_size", 12)
-	_summary_lbl.add_theme_color_override("font_color", ThemeHelper.COL_TEXT)
+	_summary_lbl.add_theme_font_size_override("font_size", 11)
+	_summary_lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK)
 	risk_vb.add_child(_summary_lbl)
 
 	_margin_lbl = Label.new()
@@ -83,7 +82,8 @@ func _build_ui() -> void:
 	_margin_bar.min_value = 0.0
 	_margin_bar.max_value = 100.0
 	_margin_bar.show_percentage = false
-	_margin_bar.custom_minimum_size = Vector2(0.0, 12.0)
+	_margin_bar.custom_minimum_size = Vector2(0.0, 10.0)
+	_margin_bar.add_theme_stylebox_override("background", ThemeHelper.make_panel_style(ThemeHelper.COL_PAPER_ALT, ThemeHelper.COL_PAPER_LINE, 0, 1, 0))
 	risk_vb.add_child(_margin_bar)
 
 	_heat_lbl = Label.new()
@@ -94,13 +94,15 @@ func _build_ui() -> void:
 	_heat_bar.min_value = 0.0
 	_heat_bar.max_value = 100.0
 	_heat_bar.show_percentage = false
-	_heat_bar.custom_minimum_size = Vector2(0.0, 12.0)
+	_heat_bar.custom_minimum_size = Vector2(0.0, 10.0)
+	_heat_bar.add_theme_stylebox_override("background", ThemeHelper.make_panel_style(ThemeHelper.COL_PAPER_ALT, ThemeHelper.COL_PAPER_LINE, 0, 1, 0))
 	risk_vb.add_child(_heat_bar)
 
-	# 2. Zurich / Luxembourg Custody Reserve
-	var off_vb := _make_section_card("ZURICH / LUXEMBOURG CUSTODY RESERVE")
+	# 2. Zurich / Luxembourg Custody Wire Desk (Phone Instruction)
+	var off_vb := _make_ledger_section("TELEPHONE WIRE — ZURICH / LUXEMBOURG CUSTODY RESERVE")
 	_offshore_lbl = Label.new()
 	_offshore_lbl.add_theme_font_size_override("font_size", 11)
+	_offshore_lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK)
 	off_vb.add_child(_offshore_lbl)
 
 	var off_hb := HBoxContainer.new()
@@ -108,24 +110,24 @@ func _build_ui() -> void:
 	off_vb.add_child(off_hb)
 
 	var btn_wire := Button.new()
-	btn_wire.text = "ALLOCATE 25% TO RESERVE"
+	btn_wire.text = "WIRE 25% TO ZURICH RESERVE"
 	btn_wire.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_wire.custom_minimum_size = Vector2(0.0, 34.0)
-	ThemeHelper.style_button(btn_wire, ThemeHelper.COL_CYAN.darkened(0.65), ThemeHelper.COL_CYAN)
+	btn_wire.custom_minimum_size = Vector2(0.0, 32.0)
+	ThemeHelper.style_button(btn_wire, Color(0.84, 0.89, 0.95, 1.0), ThemeHelper.COL_STAMP_NAVY, ThemeHelper.COL_STAMP_NAVY)
 	btn_wire.pressed.connect(func() -> void:
 		var r: Dictionary = SettlementEngine.transfer_to_offshore(MarketEngine.cash * 0.25)
-		_set_status(bool(r["ok"]), "Allocated to Zurich reserve." if bool(r["ok"]) else String(r["error"]))
+		_set_status(bool(r["ok"]), "Telephone wire confirmed to Zurich." if bool(r["ok"]) else String(r["error"]))
 	)
 	off_hb.add_child(btn_wire)
 
 	var btn_repat := Button.new()
-	btn_repat.text = "RECALL 50%"
+	btn_repat.text = "RECALL 50% TO FRANKFURT"
 	btn_repat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_repat.custom_minimum_size = Vector2(0.0, 34.0)
-	ThemeHelper.style_button(btn_repat, ThemeHelper.COL_SURFACE_ALT, ThemeHelper.COL_GOLD)
+	btn_repat.custom_minimum_size = Vector2(0.0, 32.0)
+	ThemeHelper.style_button(btn_repat, ThemeHelper.COL_PAPER_ALT, ThemeHelper.COL_MANILA_EDGE, ThemeHelper.COL_INK)
 	btn_repat.pressed.connect(func() -> void:
 		var r: Dictionary = SettlementEngine.repatriate_from_offshore(SettlementEngine.offshore_stash * 0.50)
-		_set_status(bool(r["ok"]), "Recalled funds to Frankfurt desk." if bool(r["ok"]) else String(r["error"]))
+		_set_status(bool(r["ok"]), "Recalled funds to Frankfurt clearing account." if bool(r["ok"]) else String(r["error"]))
 	)
 	off_hb.add_child(btn_repat)
 
@@ -135,25 +137,25 @@ func _build_ui() -> void:
 	off_vb.add_child(_status_lbl)
 
 	# 3. Open Positions
-	var pos_card := _make_section_card("OPEN POSITIONS (EQUITIES, SHORTS & PERPS)")
+	var pos_card := _make_ledger_section("OPEN POSITIONS (EQUITIES, SHORTS & PERPS)")
 	_positions_vb = VBoxContainer.new()
 	_positions_vb.add_theme_constant_override("separation", 5)
 	pos_card.add_child(_positions_vb)
 
-	# 4. Pending Limit / Stop Orders
-	var ord_card := _make_section_card("WORKING LIMIT / STOP ORDERS")
+	# 4. Working Orders
+	var ord_card := _make_ledger_section("WORKING LIMIT / STOP ORDERS")
 	_orders_vb = VBoxContainer.new()
 	_orders_vb.add_theme_constant_override("separation", 5)
 	ord_card.add_child(_orders_vb)
 
 	# 5. Active Liquidity Pools
-	var amm_card := _make_section_card("ACTIVE LIQUIDITY POOLS (AMM)")
+	var amm_card := _make_ledger_section("ACTIVE LIQUIDITY POOLS (AMM)")
 	_amm_vb = VBoxContainer.new()
 	_amm_vb.add_theme_constant_override("separation", 5)
 	amm_card.add_child(_amm_vb)
 
-	# 6. Workstation State Save/Load
-	var save_card := _make_section_card("WORKSTATION SESSION")
+	# 6. Session Archive
+	var save_card := _make_ledger_section("DESK ARCHIVE (SAVE / RESTORE)")
 	var save_hb := HBoxContainer.new()
 	save_hb.add_theme_constant_override("separation", 6)
 	save_card.add_child(save_hb)
@@ -161,46 +163,46 @@ func _build_ui() -> void:
 	var btn_save := Button.new()
 	btn_save.text = "SAVE"
 	btn_save.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_save.custom_minimum_size = Vector2(0.0, 32.0)
-	ThemeHelper.style_button(btn_save, ThemeHelper.COL_GREEN.darkened(0.65), ThemeHelper.COL_GREEN)
+	btn_save.custom_minimum_size = Vector2(0.0, 30.0)
+	ThemeHelper.style_button(btn_save, Color(0.84, 0.93, 0.85, 1.0), ThemeHelper.COL_STAMP_GREEN, ThemeHelper.COL_STAMP_GREEN)
 	btn_save.pressed.connect(func() -> void:
 		var ok: bool = SaveManager.save_game()
-		_set_status(ok, "Session saved." if ok else "Save failed.")
+		_set_status(ok, "Desk ledger archived." if ok else "Save failed.")
 	)
 	save_hb.add_child(btn_save)
 
 	var btn_load := Button.new()
 	btn_load.text = "LOAD"
 	btn_load.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_load.custom_minimum_size = Vector2(0.0, 32.0)
-	ThemeHelper.style_button(btn_load, ThemeHelper.COL_CYAN.darkened(0.65), ThemeHelper.COL_CYAN)
+	btn_load.custom_minimum_size = Vector2(0.0, 30.0)
+	ThemeHelper.style_button(btn_load, Color(0.84, 0.89, 0.95, 1.0), ThemeHelper.COL_STAMP_NAVY, ThemeHelper.COL_STAMP_NAVY)
 	btn_load.pressed.connect(func() -> void:
 		var ok: bool = SaveManager.load_game()
-		_set_status(ok, "Session restored." if ok else "No saved session found.")
+		_set_status(ok, "Restored archived ledger." if ok else "No archive found.")
 	)
 	save_hb.add_child(btn_load)
 
 	var btn_reset := Button.new()
 	btn_reset.text = "NEW DESK"
 	btn_reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_reset.custom_minimum_size = Vector2(0.0, 32.0)
-	ThemeHelper.style_button(btn_reset, ThemeHelper.COL_RED.darkened(0.65), ThemeHelper.COL_RED)
+	btn_reset.custom_minimum_size = Vector2(0.0, 30.0)
+	ThemeHelper.style_button(btn_reset, Color(0.95, 0.85, 0.85, 1.0), ThemeHelper.COL_STAMP_RED, ThemeHelper.COL_STAMP_RED)
 	btn_reset.pressed.connect(func() -> void:
 		SaveManager.reset_new_game()
-		_set_status(true, "Initialized new desk session.")
+		_set_status(true, "Initialized new desk ledger.")
 	)
 	save_hb.add_child(btn_reset)
 
 	# 7. Audit & Execution Log
-	var log_card := _make_section_card("DESK EXECUTION & COMPLIANCE LOG")
+	var log_card := _make_ledger_section("DESK EXECUTION & COMPLIANCE LOG")
 	_log_vb = VBoxContainer.new()
 	_log_vb.add_theme_constant_override("separation", 2)
 	log_card.add_child(_log_vb)
 
 
-func _make_section_card(title: String) -> VBoxContainer:
+func _make_ledger_section(title: String) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE, ThemeHelper.COL_BORDER, 0, 1, 8))
+	panel.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_LEDGER_BG, ThemeHelper.COL_PAPER_LINE, 0, 1, 8))
 	_root_vb.add_child(panel)
 
 	var vb := VBoxContainer.new()
@@ -210,14 +212,19 @@ func _make_section_card(title: String) -> VBoxContainer:
 	var lbl := Label.new()
 	lbl.text = title
 	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", ThemeHelper.COL_GOLD)
+	lbl.add_theme_color_override("font_color", ThemeHelper.COL_STAMP_NAVY)
 	vb.add_child(lbl)
+
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(0.0, 1.0)
+	sep.color = ThemeHelper.COL_PAPER_LINE
+	vb.add_child(sep)
 	return vb
 
 
 func _set_status(ok: bool, msg: String) -> void:
 	_status_lbl.text = msg
-	_status_lbl.add_theme_color_override("font_color", ThemeHelper.COL_GREEN if ok else ThemeHelper.COL_RED)
+	_status_lbl.add_theme_color_override("font_color", ThemeHelper.COL_STAMP_GREEN if ok else ThemeHelper.COL_STAMP_RED)
 
 
 func _refresh_all(force_rebuild: bool = false) -> void:
@@ -243,7 +250,7 @@ func _refresh_all(force_rebuild: bool = false) -> void:
 	var health: float = MarketEngine.get_margin_health_ratio()
 	var health_pct: float = clampf((health / 3.0) * 100.0, 0.0, 100.0)
 	_margin_bar.value = health_pct
-	var m_col: Color = ThemeHelper.COL_GREEN if health >= 2.0 else (ThemeHelper.COL_GOLD if health >= 1.25 else ThemeHelper.COL_RED)
+	var m_col: Color = ThemeHelper.COL_STAMP_GREEN if health >= 2.0 else (ThemeHelper.COL_MANILA_EDGE if health >= 1.25 else ThemeHelper.COL_STAMP_RED)
 	_margin_bar.add_theme_stylebox_override("fill", ThemeHelper.make_panel_style(m_col, m_col, 0, 0, 0))
 	_margin_lbl.text = "Margin Coverage: %s (Maint. Req: %s)" % [
 		"ADEQUATE" if health >= 9.9 else "%.2fx (Call < 1.25x)" % health,
@@ -253,7 +260,7 @@ func _refresh_all(force_rebuild: bool = false) -> void:
 
 	var heat: float = SettlementEngine.audit_heat
 	_heat_bar.value = heat
-	var h_col: Color = ThemeHelper.COL_CYAN if heat < 35.0 else (ThemeHelper.COL_GOLD if heat < 75.0 else ThemeHelper.COL_RED)
+	var h_col: Color = ThemeHelper.COL_STAMP_NAVY if heat < 35.0 else (ThemeHelper.COL_MANILA_EDGE if heat < 75.0 else ThemeHelper.COL_STAMP_RED)
 	_heat_bar.add_theme_stylebox_override("fill", ThemeHelper.make_panel_style(h_col, h_col, 0, 0, 0))
 	var heat_status: String = "ROUTINE" if heat < 25.0 else ("ELEVATED" if heat < 60.0 else ("BZSt INQUIRY" if heat < 85.0 else "SPECIAL AUDIT PENDING"))
 	_heat_lbl.text = "Compliance Review Index: %.1f%% — %s" % [heat, heat_status]
@@ -296,7 +303,7 @@ func _refresh_positions(force_rebuild: bool = false) -> void:
 				var lbl: Label = _pos_labels[pid]
 				var pnl: float = MarketEngine.get_position_pnl(pos)
 				lbl.text = _format_pos_text(pos)
-				lbl.add_theme_color_override("font_color", ThemeHelper.COL_GREEN if pnl >= 0.0 else ThemeHelper.COL_RED)
+				lbl.add_theme_color_override("font_color", ThemeHelper.COL_STAMP_GREEN if pnl >= 0.0 else ThemeHelper.COL_STAMP_RED)
 		return
 
 	_pos_sig = new_sig
@@ -319,14 +326,14 @@ func _refresh_positions(force_rebuild: bool = false) -> void:
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.add_theme_font_size_override("font_size", 10)
 		lbl.text = _format_pos_text(pos)
-		lbl.add_theme_color_override("font_color", ThemeHelper.COL_GREEN if pnl >= 0.0 else ThemeHelper.COL_RED)
+		lbl.add_theme_color_override("font_color", ThemeHelper.COL_STAMP_GREEN if pnl >= 0.0 else ThemeHelper.COL_STAMP_RED)
 		row.add_child(lbl)
 		_pos_labels[pos_id] = lbl
 
 		var btn := Button.new()
 		btn.text = "CLOSE"
-		btn.custom_minimum_size = Vector2(68.0, 32.0)
-		ThemeHelper.style_button(btn, ThemeHelper.COL_SURFACE_ALT, ThemeHelper.COL_RED)
+		btn.custom_minimum_size = Vector2(68.0, 30.0)
+		ThemeHelper.style_button(btn, Color(0.95, 0.85, 0.85, 1.0), ThemeHelper.COL_STAMP_RED, ThemeHelper.COL_STAMP_RED)
 		btn.pressed.connect(func() -> void:
 			var r: Dictionary = MarketEngine.close_position(pos_id)
 			if not bool(r.get("ok", false)):
@@ -358,6 +365,7 @@ func _refresh_orders(force_rebuild: bool = false) -> void:
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK)
 		lbl.text = "%s %s %s @ %s (%s x%.0f)" % [
 			String(ord["order_type"]), String(ord["side"]), String(ord["symbol"]),
 			ThemeHelper.format_price(float(ord["trigger_price"])),
@@ -368,7 +376,7 @@ func _refresh_orders(force_rebuild: bool = false) -> void:
 		var btn := Button.new()
 		btn.text = "CANCEL"
 		btn.custom_minimum_size = Vector2(68.0, 28.0)
-		ThemeHelper.style_button(btn, ThemeHelper.COL_SURFACE_ALT, ThemeHelper.COL_BORDER)
+		ThemeHelper.style_button(btn, ThemeHelper.COL_PAPER_ALT, ThemeHelper.COL_PAPER_LINE, ThemeHelper.COL_INK)
 		btn.pressed.connect(func() -> void: MarketEngine.cancel_pending_order(oid))
 		row.add_child(btn)
 
@@ -415,14 +423,14 @@ func _refresh_amm(force_rebuild: bool = false) -> void:
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.add_theme_font_size_override("font_size", 10)
 		lbl.text = _format_amm_text(lp)
-		lbl.add_theme_color_override("font_color", ThemeHelper.COL_PURPLE)
+		lbl.add_theme_color_override("font_color", ThemeHelper.COL_STAMP_NAVY)
 		row.add_child(lbl)
 		_amm_labels[lp_id] = lbl
 
 		var btn := Button.new()
 		btn.text = "WITHDRAW"
-		btn.custom_minimum_size = Vector2(78.0, 32.0)
-		ThemeHelper.style_button(btn, ThemeHelper.COL_SURFACE_ALT, ThemeHelper.COL_PURPLE)
+		btn.custom_minimum_size = Vector2(78.0, 30.0)
+		ThemeHelper.style_button(btn, ThemeHelper.COL_PAPER_ALT, ThemeHelper.COL_STAMP_NAVY, ThemeHelper.COL_STAMP_NAVY)
 		btn.pressed.connect(func() -> void: MarketEngine.withdraw_amm_liquidity(lp_id))
 		row.add_child(btn)
 
@@ -443,7 +451,7 @@ func _refresh_log(force_rebuild: bool = false) -> void:
 		var lbl := Label.new()
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.add_theme_font_size_override("font_size", 10)
-		lbl.add_theme_color_override("font_color", ThemeHelper.COL_MUTED)
+		lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK_MUTED)
 		lbl.text = "[%s] [%s] %s" % [String(ev["time"]), String(ev["category"]), String(ev["message"])]
 		_log_vb.add_child(lbl)
 
@@ -452,5 +460,5 @@ func _add_muted_label(parent: Node, txt: String) -> void:
 	var lbl := Label.new()
 	lbl.text = txt
 	lbl.add_theme_font_size_override("font_size", 10)
-	lbl.add_theme_color_override("font_color", ThemeHelper.COL_MUTED)
+	lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK_MUTED)
 	parent.add_child(lbl)
