@@ -1,0 +1,68 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scenes/main/Main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://scenes/ui/MarketsView.tscn" id="2_markets"]
+[ext_resource type="PackedScene" path="res://scenes/ui/TradeView.tscn" id="3_trade"]
+[ext_resource type="PackedScene" path="res://scenes/ui/CumExDeskView.tscn" id="4_desk"]
+[ext_resource type="PackedScene" path="res://scenes/ui/PortfolioView.tscn" id="5_port"]
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_main")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0431373, 0.0588235, 0.0901961, 1)
+
+[node name="MainLayout" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 0
+
+[node name="TopHudPanel" type="PanelContainer" parent="MainLayout"]
+layout_mode = 2
+
+[node name="ContentMargin" type="MarginContainer" parent="MainLayout"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 6
+
+[node name="ViewsStack" type="Control" parent="MainLayout/ContentMargin"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="MarketsView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("2_markets")]
+layout_mode = 1
+
+[node name="TradeView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("3_trade")]
+visible = false
+layout_mode = 1
+
+[node name="CumExDeskView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("4_desk")]
+visible = false
+layout_mode = 1
+
+[node name="PortfolioView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("5_port")]
+visible = false
+layout_mode = 1
+
+[node name="BottomNavPanel" type="PanelContainer" parent="MainLayout"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 84)
