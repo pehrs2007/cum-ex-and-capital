@@ -25,11 +25,11 @@ SaveManager="*res://scripts/autoload/SaveManager.gd"
 [display]
 
 window/size/viewport_width=960
-window/size/viewport_height=640
+window/size/viewport_height=540
 window/size/resizable=true
 window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
-window/handheld/orientation=1
+window/stretch/aspect="keep"
+window/handheld/orientation=0
 
 [gui]
 

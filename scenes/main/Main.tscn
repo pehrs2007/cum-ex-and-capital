@@ -16,59 +16,85 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_main")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="OfficeScene" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.0745098, 0.0862745, 0.101961, 1)
-
-[node name="MainLayout" type="VBoxContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/separation = 0
-
-[node name="TopHudPanel" type="PanelContainer" parent="MainLayout"]
-layout_mode = 2
-
-[node name="OfficeScene" type="Control" parent="MainLayout"]
-layout_mode = 2
-custom_minimum_size = Vector2(320, 152)
 script = ExtResource("6_office")
 
-[node name="ContentMargin" type="MarginContainer" parent="MainLayout"]
+[node name="AppBackdrop" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.04, 0.05, 0.07, 0.52)
+
+[node name="AppWindowMargin" type="MarginContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 48
+theme_override_constants/margin_top = 42
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 16
+
+[node name="AppWindow" type="PanelContainer" parent="AppWindowMargin"]
+layout_mode = 2
+
+[node name="AppWindowVBox" type="VBoxContainer" parent="AppWindowMargin/AppWindow"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="WindowBar" type="HBoxContainer" parent="AppWindowMargin/AppWindow/AppWindowVBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ViewsStack" type="Control" parent="AppWindowMargin/AppWindow/AppWindowVBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/margin_left = 8
-theme_override_constants/margin_top = 6
-theme_override_constants/margin_right = 8
-theme_override_constants/margin_bottom = 6
 
-[node name="ViewsStack" type="Control" parent="MainLayout/ContentMargin"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="MarketsView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("2_markets")]
+[node name="MarketsView" parent="AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack" instance=ExtResource("2_markets")]
 layout_mode = 1
 
-[node name="TradeView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("3_trade")]
+[node name="TradeView" parent="AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack" instance=ExtResource("3_trade")]
 visible = false
 layout_mode = 1
 
-[node name="CumExDeskView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("4_desk")]
+[node name="CumExDeskView" parent="AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack" instance=ExtResource("4_desk")]
 visible = false
 layout_mode = 1
 
-[node name="PortfolioView" parent="MainLayout/ContentMargin/ViewsStack" instance=ExtResource("5_port")]
+[node name="PortfolioView" parent="AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack" instance=ExtResource("5_port")]
 visible = false
 layout_mode = 1
 
-[node name="BottomNavPanel" type="PanelContainer" parent="MainLayout"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 56)
+[node name="TopHudPanel" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 34.0
+grow_horizontal = 2
+
+[node name="DeskDock" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -38.0
+offset_right = 260.0
+offset_bottom = -6.0
+grow_horizontal = 2
+grow_vertical = 0
