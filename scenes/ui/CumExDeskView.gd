@@ -239,7 +239,7 @@ func _refresh_targets() -> void:
 			sym,
 			String(item["jurisdiction"]),
 			float(item["wht_rate"]) * 100.0,
-			float(item["dividend_yield"]) * 100.0,
+			float(item["div_yield"]) * 100.0,
 			int(item["ticks_until"])
 		]
 		var active: bool = (sym == _selected_symbol)
