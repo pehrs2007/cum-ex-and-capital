@@ -65,13 +65,13 @@ func _on_tick_advanced(tick: int) -> void:
 		if weekly_fee > 0.0:
 			if MarketEngine.cash >= weekly_fee:
 				MarketEngine.cash -= weekly_fee
-				MarketEngine._push_log("DEFENSE", "Paid weekly structuring retainers: $%.0f" % weekly_fee)
+				MarketEngine._push_log("OPS", "Paid weekly advisory & custody retainers: $%.0f" % weekly_fee)
 			elif offshore_stash >= weekly_fee:
 				offshore_stash -= weekly_fee
-				MarketEngine._push_log("DEFENSE", "Paid retainers from offshore stash: $%.0f" % weekly_fee)
+				MarketEngine._push_log("OPS", "Paid retainers from Zurich custody reserve: $%.0f" % weekly_fee)
 			else:
 				_add_audit_heat(4.0)
-				MarketEngine._push_log("DEFENSE", "Missed retainer payment! Heat +4.0%")
+				MarketEngine._push_log("COMPLIANCE", "Unpaid external counsel invoice. Review index +4.0%")
 
 	# Advance T+2 clearing settlement for deals that crossed Ex-Div
 	var changed: bool = false
@@ -82,9 +82,9 @@ func _on_tick_advanced(tick: int) -> void:
 			MarketEngine.cash += float(deal["collateral_usd"])
 			deal["collateral_returned"] = true
 			changed = true
-			var cert_desc: String = "Duplicate WHT Certificates" if String(deal["deal_type"]) == "CUM_EX" else "Cross-Border Tax Delta"
-			MarketEngine._push_log("CLEARING", "T+2 Settled [%s %s]: Collateral returned & %s ready to claim!" % [
-				String(deal["deal_type"]), String(deal["symbol"]), cert_desc
+			var cert_desc: String = "§45a WHT Vouchers (Omnibus)" if String(deal["deal_type"]) == "CUM_EX" else "Treaty WHT Credit"
+			MarketEngine._push_log("CLEARING", "T+2 Settled [%s]: Collateral released & %s ready to file." % [
+				String(deal["symbol"]), cert_desc
 			])
 			deal_status_changed.emit(deal)
 
@@ -100,7 +100,7 @@ func _on_ex_dividend_triggered(symbol: String, _div_per_share: float, _wht_rate:
 			deal["ex_div_tick"] = MarketEngine.current_tick
 			deal["settle_tick"] = MarketEngine.current_tick + T2_SETTLEMENT_TICKS
 			changed = true
-			MarketEngine._push_log("CLEARING", "%s crossed Ex-Div! T+2 clearing & Dividend Compensation in progress..." % symbol)
+			MarketEngine._push_log("CLEARING", "%s ex-date passed. Clearstream T+2 dividend compensation pending." % symbol)
 			deal_status_changed.emit(deal)
 	if changed:
 		settlement_updated.emit()
@@ -141,23 +141,23 @@ func preview_deal(symbol: String, deal_type: String, collateral_usd: float) -> D
 
 func structure_deal(symbol: String, deal_type: String, collateral_usd: float) -> Dictionary:
 	if MarketEngine.is_game_over or MarketEngine.is_frozen:
-		return {"ok": false, "error": "Domestic desk frozen or game over."}
+		return {"ok": false, "error": "Domestic clearing accounts restricted."}
 	if not MarketEngine.assets.has(symbol):
 		return {"ok": false, "error": "Invalid equity symbol."}
 	var a: Dictionary = MarketEngine.assets[symbol]
 	if String(a["asset_class"]) != "EQUITY":
-		return {"ok": false, "error": "Tax arbitrage applies to Equities only."}
+		return {"ok": false, "error": "Corporate action structuring applies to Equities only."}
 	if float(a["wht_rate"]) <= 0.001:
-		return {"ok": false, "error": "%s has 0%% WHT — no tax certificate to reclaim!" % symbol}
+		return {"ok": false, "error": "%s has 0%% WHT — no reclaim voucher applicable." % symbol}
 	if int(a["ex_dividend_date"]) <= MarketEngine.current_tick:
 		return {"ok": false, "error": "Ex-dividend date already passed."}
 	if collateral_usd < 5000.0:
-		return {"ok": false, "error": "Minimum structuring collateral is $5,000."}
+		return {"ok": false, "error": "Minimum margin collateral is $5,000."}
 
 	var prev: Dictionary = preview_deal(symbol, deal_type, collateral_usd)
 	var total_cost: float = collateral_usd + float(prev["structuring_fee"])
 	if total_cost > MarketEngine.cash:
-		return {"ok": false, "error": "Insufficient cash for collateral + structuring fee."}
+		return {"ok": false, "error": "Insufficient cash for collateral + clearing fee."}
 
 	MarketEngine.cash -= total_cost
 	var deal: Dictionary = {
@@ -178,8 +178,8 @@ func structure_deal(symbol: String, deal_type: String, collateral_usd: float) ->
 	_next_deal_id += 1
 	active_deals.append(deal)
 
-	var label: String = "Cum-Ex Carousel" if deal_type == "CUM_EX" else "Cum-Cum Share Loan"
-	MarketEngine._push_log("DESK", "Structured %s on %s ($%.0f notional, Est Reclaim $%.0f)" % [
+	var label: String = "Short-Delivery T+2 Cycle" if deal_type == "CUM_EX" else "GMSLA Share Loan"
+	MarketEngine._push_log("DESK", "Booked %s on %s ($%.0f notional, Est. WHT Credit $%.0f)" % [
 		label, symbol, float(deal["notional_usd"]), float(deal["expected_reclaim"])
 	])
 	settlement_updated.emit()
@@ -188,7 +188,7 @@ func structure_deal(symbol: String, deal_type: String, collateral_usd: float) ->
 
 func submit_tax_reclaim(deal_id: int) -> Dictionary:
 	if MarketEngine.is_frozen or dawn_raid_active:
-		return {"ok": false, "error": "Accounts frozen during investigation!"}
+		return {"ok": false, "error": "Clearing accounts restricted pending audit."}
 	for i: int in range(active_deals.size()):
 		var deal: Dictionary = active_deals[i]
 		if int(deal["id"]) == deal_id:
@@ -205,8 +205,8 @@ func submit_tax_reclaim(deal_id: int) -> Dictionary:
 			if String(deal["deal_type"]) == "CUM_EX":
 				regulatory_scrutiny = minf(2.5, regulatory_scrutiny + 0.08)
 
-			MarketEngine._push_log("FINANZAMT", "Tax Reclaim PAID [%s %s]: +$%.0f | Audit Heat +%.1f%%" % [
-				String(deal["deal_type"]), String(deal["symbol"]), payout, heat_add
+			MarketEngine._push_log("TAX", "§45a WHT Reclaim Credited [%s]: +$%.0f" % [
+				String(deal["symbol"]), payout
 			])
 			_add_audit_heat(heat_add)
 			settlement_updated.emit()
@@ -239,21 +239,21 @@ func _trigger_dawn_raid() -> void:
 		"lawyer_level": lawyer_level,
 		"custodian_level": custodian_level,
 	}
-	MarketEngine._push_log("RAID", "DAWN RAID! Finanzamt & Prosecutor froze domestic accounts! Fine: $%.0f" % clawback_fine)
+	MarketEngine._push_log("AUDIT", "BZSt & Staatsanwaltschaft special audit initiated. Assessment: $%.0f" % clawback_fine)
 	dawn_raid_triggered.emit(raid_info)
 	settlement_updated.emit()
 
 
 func resolve_dawn_raid(choice: String) -> Dictionary:
 	if not dawn_raid_active:
-		return {"ok": false, "error": "No active raid."}
+		return {"ok": false, "error": "No active audit notice."}
 	var legal_discount: float = maxf(0.45, 1.0 - float(lawyer_level) * 0.11)
 	var clawback_fine: float = maxf(120000.0, total_tax_reclaimed * 0.65 * legal_discount)
 
 	match choice:
 		"SETTLE":
 			if MarketEngine.cash + offshore_stash < clawback_fine:
-				return {"ok": false, "error": "Insufficient funds to settle."}
+				return {"ok": false, "error": "Insufficient funds to settle assessment."}
 			if MarketEngine.cash >= clawback_fine:
 				MarketEngine.cash -= clawback_fine
 			else:
@@ -264,15 +264,15 @@ func resolve_dawn_raid(choice: String) -> Dictionary:
 			MarketEngine.is_frozen = false
 			audit_heat = 35.0
 			regulatory_scrutiny = maxf(1.0, regulatory_scrutiny * 0.8)
-			MarketEngine._push_log("RAID", "Settled with prosecutors for $%.0f. Accounts unfrozen." % clawback_fine)
+			MarketEngine._push_log("AUDIT", "Tax assessment settled ($%.0f). Clearing accounts restored." % clawback_fine)
 			audit_heat_changed.emit(audit_heat)
 			settlement_updated.emit()
 			return {"ok": true, "outcome": "SETTLED"}
 
 		"FLEE":
 			if offshore_stash < 125000.0 or custodian_level < 1:
-				return {"ok": false, "error": "Need >= $125k offshore & Custodian Lv1+."}
-			# Abandon domestic cash & positions, relocate under new offshore shell
+				return {"ok": false, "error": "Need >= $125k Zurich reserve & Sub-Custodian Lv1+."}
+			# Wind down Frankfurt entity, resume under Zurich subsidiary
 			MarketEngine.cash = offshore_stash * 0.85
 			offshore_stash = 0.0
 			MarketEngine.positions.clear()
@@ -282,7 +282,7 @@ func resolve_dawn_raid(choice: String) -> Dictionary:
 			MarketEngine.is_frozen = false
 			audit_heat = 18.0
 			regulatory_scrutiny = 1.0
-			MarketEngine._push_log("RAID", "Relocated via Offshore Custodian! Resumed with $%.0f clean capital." % MarketEngine.cash)
+			MarketEngine._push_log("AUDIT", "Desk wound down. Operations transferred to Zurich entity ($%.0f)." % MarketEngine.cash)
 			audit_heat_changed.emit(audit_heat)
 			settlement_updated.emit()
 			return {"ok": true, "outcome": "FLED"}
@@ -290,7 +290,7 @@ func resolve_dawn_raid(choice: String) -> Dictionary:
 		_:
 			dawn_raid_active = false
 			MarketEngine.is_game_over = true
-			MarketEngine._push_log("RAID", "INDICTED & CONVICTED. Sentenced to 8 years in Stammheim. GAME OVER.")
+			MarketEngine._push_log("AUDIT", "Indictment upheld by Landgericht Bonn. Trading license revoked.")
 			settlement_updated.emit()
 			return {"ok": true, "outcome": "PRISON"}
 
@@ -326,28 +326,28 @@ func upgrade_retainer(role: String) -> Dictionary:
 	match role:
 		"LAWYER":
 			lawyer_level += 1
-			MarketEngine._push_log("DEFENSE", "Hired Tax Lawyers Lv%d (-11%% heat, legal opinions)" % lawyer_level)
+			MarketEngine._push_log("OPS", "Engaged External Tax Counsel Lv%d (§45a comfort opinions)" % lawyer_level)
 		"CUSTODIAN":
 			custodian_level += 1
-			MarketEngine._push_log("DEFENSE", "Upgraded Offshore Custodian Lv%d (Higher WHT mult & lower transfer fees)" % custodian_level)
+			MarketEngine._push_log("OPS", "Expanded Sub-Custodian Network Lv%d (LU/CH omnibus lines)" % custodian_level)
 		"LOBBYIST":
 			lobbyist_level += 1
-			MarketEngine._push_log("DEFENSE", "Hired EU Lobbyists Lv%d (Passive Audit Heat decay)" % lobbyist_level)
+			MarketEngine._push_log("OPS", "Retained Brussels Regulatory Affairs Lv%d (BaFin liaison)" % lobbyist_level)
 	settlement_updated.emit()
 	return {"ok": true, "error": ""}
 
 
-## Offshore Stash Transfers
+## Custody Reserve Transfers (Zurich / Luxembourg)
 func transfer_to_offshore(amount: float) -> Dictionary:
 	if MarketEngine.is_frozen or MarketEngine.is_game_over:
-		return {"ok": false, "error": "Domestic accounts frozen."}
+		return {"ok": false, "error": "Domestic clearing accounts restricted."}
 	if amount < 5000.0 or amount > MarketEngine.cash:
 		return {"ok": false, "error": "Invalid amount (min $5,000)."}
 	var fee_rate: float = maxf(0.01, 0.045 - float(custodian_level) * 0.007)
 	var net_deposit: float = amount * (1.0 - fee_rate)
 	MarketEngine.cash -= amount
 	offshore_stash += net_deposit
-	MarketEngine._push_log("OFFSHORE", "Wired $%.0f offshore (%.1f%% fee -> +$%.0f safe)" % [
+	MarketEngine._push_log("CUSTODY", "Allocated $%.0f to Zurich reserve (%.1f%% wire fee -> +$%.0f)" % [
 		amount, fee_rate * 100.0, net_deposit
 	])
 	settlement_updated.emit()
@@ -357,12 +357,12 @@ func transfer_to_offshore(amount: float) -> Dictionary:
 
 func repatriate_from_offshore(amount: float) -> Dictionary:
 	if MarketEngine.is_frozen or MarketEngine.is_game_over:
-		return {"ok": false, "error": "Domestic accounts frozen."}
+		return {"ok": false, "error": "Domestic clearing accounts restricted."}
 	if amount < 5000.0 or amount > offshore_stash:
 		return {"ok": false, "error": "Invalid amount."}
 	offshore_stash -= amount
 	MarketEngine.cash += amount * 0.985
-	MarketEngine._push_log("OFFSHORE", "Repatriated $%.0f from offshore stash." % amount)
+	MarketEngine._push_log("CUSTODY", "Recalled $%.0f from Zurich custody reserve." % amount)
 	settlement_updated.emit()
 	MarketEngine.market_updated.emit()
 	return {"ok": true, "error": ""}

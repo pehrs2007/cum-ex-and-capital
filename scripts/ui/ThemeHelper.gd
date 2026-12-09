@@ -1,37 +1,44 @@
 class_name ThemeHelper
 extends RefCounted
 
-## Institutional dark-terminal fintech color palette and StyleBoxFlat builders.
+## Institutional CRT workstation & pixel-art office color palette with cached StyleBoxFlat builders.
 
-const COL_BG: Color = Color(0.043, 0.059, 0.090, 1.0)       # #0B0F17
-const COL_SURFACE: Color = Color(0.075, 0.102, 0.149, 1.0)  # #131A26
-const COL_SURFACE_ALT: Color = Color(0.098, 0.133, 0.196, 1.0)
-const COL_BORDER: Color = Color(0.145, 0.200, 0.294, 1.0)   # #25334B
-const COL_TEXT: Color = Color(0.929, 0.949, 0.976, 1.0)     # #EDF2F9
-const COL_MUTED: Color = Color(0.561, 0.635, 0.741, 1.0)    # #8FA2BD
-const COL_GREEN: Color = Color(0.000, 0.839, 0.561, 1.0)    # #00D68F
-const COL_RED: Color = Color(1.000, 0.302, 0.416, 1.0)      # #FF4D6A
-const COL_GOLD: Color = Color(0.961, 0.690, 0.255, 1.0)     # #F5B041
-const COL_CYAN: Color = Color(0.220, 0.741, 0.973, 1.0)     # #38BDF8
-const COL_PURPLE: Color = Color(0.655, 0.455, 0.980, 1.0)   # #A774FA
+const COL_BG: Color = Color(0.075, 0.086, 0.102, 1.0)        # #13161A Dark CRT Slate
+const COL_SURFACE: Color = Color(0.106, 0.122, 0.145, 1.0)   # #1B1F25 Terminal Panel
+const COL_SURFACE_ALT: Color = Color(0.141, 0.161, 0.192, 1.0)
+const COL_BORDER: Color = Color(0.243, 0.278, 0.329, 1.0)    # #3E4754 Crisp Pixel Border
+const COL_TEXT: Color = Color(0.878, 0.898, 0.918, 1.0)      # #E0E5EA Office Paper White
+const COL_MUTED: Color = Color(0.541, 0.588, 0.643, 1.0)     # #8A96A4 Muted Steel
+const COL_GREEN: Color = Color(0.220, 0.788, 0.463, 1.0)     # #38C976 Phosphor Green
+const COL_RED: Color = Color(0.878, 0.329, 0.349, 1.0)       # #E05459 Terminal Red
+const COL_GOLD: Color = Color(0.898, 0.663, 0.231, 1.0)      # #E5A93B Bloomberg Amber
+const COL_CYAN: Color = Color(0.329, 0.682, 0.824, 1.0)      # #54AED2 Institutional Blue
+const COL_PURPLE: Color = Color(0.588, 0.510, 0.788, 1.0)    # #9682C9 Digital Asset Slate
+
+static var _style_cache: Dictionary = {}
 
 
 static func make_panel_style(
 	bg: Color = COL_SURFACE,
 	border: Color = COL_BORDER,
-	radius: int = 10,
+	radius: int = 0,
 	border_width: int = 1,
-	pad: int = 10
+	pad: int = 8
 ) -> StyleBoxFlat:
+	var key: String = "%d|%d|%d|%d|%d" % [bg.to_rgba32(), border.to_rgba32(), radius, border_width, pad]
+	if _style_cache.has(key):
+		return _style_cache[key]
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(border_width)
-	sb.set_corner_radius_all(radius)
+	sb.set_corner_radius_all(0) # Crisp pixel-art square edges
+	sb.anti_aliasing = false
 	sb.content_margin_left = pad
 	sb.content_margin_right = pad
 	sb.content_margin_top = pad
 	sb.content_margin_bottom = pad
+	_style_cache[key] = sb
 	return sb
 
 
@@ -40,12 +47,12 @@ static func style_button(
 	bg: Color = COL_SURFACE_ALT,
 	border: Color = COL_BORDER,
 	text_col: Color = COL_TEXT,
-	radius: int = 8
+	radius: int = 0
 ) -> void:
-	var normal := make_panel_style(bg, border, radius, 1, 8)
-	var hover := make_panel_style(bg.lightened(0.08), border.lightened(0.15), radius, 1, 8)
-	var pressed := make_panel_style(bg.darkened(0.12), border, radius, 1, 8)
-	var disabled := make_panel_style(COL_SURFACE.darkened(0.15), COL_BORDER.darkened(0.3), radius, 1, 8)
+	var normal := make_panel_style(bg, border, radius, 1, 6)
+	var hover := make_panel_style(bg.lightened(0.08), border.lightened(0.15), radius, 1, 6)
+	var pressed := make_panel_style(bg.darkened(0.12), border, radius, 1, 6)
+	var disabled := make_panel_style(COL_SURFACE.darkened(0.15), COL_BORDER.darkened(0.3), radius, 1, 6)
 
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)

@@ -1,9 +1,8 @@
 class_name TradeView
 extends Control
 
-## Trade / Chart View: Interactive touch CandlestickChart, live Limit Order Book
-## preview, and a slide-up Order Execution Drawer with quick-% sizing, leverage
-## slider, Crypto AMM Liquidity mode, and Hold-to-Execute confirmation.
+## Order Execution & Chart View: Interactive CandlestickChart, lazy Order Book depth,
+## and institutional Order Execution Ticket with visibility-gated throttled refreshes.
 
 var current_symbol: String = "DBK"
 var _drawer_open: bool = true
@@ -12,6 +11,8 @@ var _order_type: String = "MARKET" # MARKET, LIMIT, STOP_LOSS, SHORT_SELL
 var _side: String = "LONG" # LONG or SHORT
 var _margin_pct: float = 0.25
 var _leverage: float = 2.0
+var _dirty: bool = true
+var _last_refresh_ms: int = 0
 
 var _asset_title: Label
 var _asset_price: Label
@@ -42,7 +43,27 @@ var _hold_btn: HoldButton
 func _ready() -> void:
 	_build_ui()
 	select_symbol(current_symbol)
-	MarketEngine.market_updated.connect(_refresh_view)
+	MarketEngine.market_updated.connect(_on_market_updated)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree() and _dirty:
+		_refresh_view()
+
+
+func _on_market_updated() -> void:
+	_dirty = true
+	if not is_visible_in_tree():
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - _last_refresh_ms < 200:
+		return
+	_refresh_view()
+
+
+func refresh_if_dirty() -> void:
+	if _dirty:
+		_refresh_view()
 
 
 func select_symbol(sym: String) -> void:
@@ -60,12 +81,11 @@ func select_symbol(sym: String) -> void:
 func _build_ui() -> void:
 	var root_vb := VBoxContainer.new()
 	root_vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root_vb.add_theme_constant_override("separation", 6)
+	root_vb.add_theme_constant_override("separation", 5)
 	add_child(root_vb)
 
-	# Asset header card
 	var hdr_card := PanelContainer.new()
-	hdr_card.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE, ThemeHelper.COL_BORDER, 8, 1, 8))
+	hdr_card.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE, ThemeHelper.COL_BORDER, 0, 1, 6))
 	root_vb.add_child(hdr_card)
 
 	var hdr_vb := VBoxContainer.new()
@@ -77,109 +97,104 @@ func _build_ui() -> void:
 
 	_asset_title = Label.new()
 	_asset_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_asset_title.add_theme_font_size_override("font_size", 16)
+	_asset_title.add_theme_font_size_override("font_size", 14)
 	_asset_title.add_theme_color_override("font_color", ThemeHelper.COL_TEXT)
 	top_line.add_child(_asset_title)
 
 	_asset_price = Label.new()
-	_asset_price.add_theme_font_size_override("font_size", 16)
+	_asset_price.add_theme_font_size_override("font_size", 14)
 	top_line.add_child(_asset_price)
 
 	_asset_meta = Label.new()
-	_asset_meta.add_theme_font_size_override("font_size", 11)
+	_asset_meta.add_theme_font_size_override("font_size", 10)
 	_asset_meta.add_theme_color_override("font_color", ThemeHelper.COL_MUTED)
 	hdr_vb.add_child(_asset_meta)
 
-	# Chart toolbar (+ / - / Reset for desktop & quick touch zoom)
 	var chart_tools := HBoxContainer.new()
-	chart_tools.add_theme_constant_override("separation", 6)
+	chart_tools.add_theme_constant_override("separation", 5)
 	root_vb.add_child(chart_tools)
 
 	var hint_lbl := Label.new()
-	hint_lbl.text = "1-Finger Pan/Crosshair · 2-Finger Pinch Zoom"
+	hint_lbl.text = "Drag to Pan / Crosshair · Wheel or +/- to Zoom"
 	hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hint_lbl.add_theme_font_size_override("font_size", 11)
+	hint_lbl.add_theme_font_size_override("font_size", 10)
 	hint_lbl.add_theme_color_override("font_color", ThemeHelper.COL_MUTED)
 	chart_tools.add_child(hint_lbl)
 
 	var btn_zoom_out := Button.new()
 	btn_zoom_out.text = " - "
-	btn_zoom_out.custom_minimum_size = Vector2(40.0, 30.0)
+	btn_zoom_out.custom_minimum_size = Vector2(36.0, 26.0)
 	ThemeHelper.style_button(btn_zoom_out)
 	btn_zoom_out.pressed.connect(func() -> void: _chart.zoom_out())
 	chart_tools.add_child(btn_zoom_out)
 
 	var btn_zoom_in := Button.new()
 	btn_zoom_in.text = " + "
-	btn_zoom_in.custom_minimum_size = Vector2(40.0, 30.0)
+	btn_zoom_in.custom_minimum_size = Vector2(36.0, 26.0)
 	ThemeHelper.style_button(btn_zoom_in)
 	btn_zoom_in.pressed.connect(func() -> void: _chart.zoom_in())
 	chart_tools.add_child(btn_zoom_in)
 
 	var btn_reset := Button.new()
 	btn_reset.text = "1:1"
-	btn_reset.custom_minimum_size = Vector2(44.0, 30.0)
+	btn_reset.custom_minimum_size = Vector2(40.0, 26.0)
 	ThemeHelper.style_button(btn_reset)
 	btn_reset.pressed.connect(func() -> void: _chart.reset_view())
 	chart_tools.add_child(btn_reset)
 
-	# Interactive Candlestick Chart
 	_chart = CandlestickChart.new()
 	_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_chart.custom_minimum_size = Vector2(0.0, 210.0)
+	_chart.custom_minimum_size = Vector2(0.0, 140.0)
 	root_vb.add_child(_chart)
 
-	# Mini Limit Order Book (LOB) Depth strip
 	var lob_card := PanelContainer.new()
-	lob_card.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE, ThemeHelper.COL_BORDER, 6, 1, 6))
+	lob_card.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE, ThemeHelper.COL_BORDER, 0, 1, 5))
 	root_vb.add_child(lob_card)
 
 	var lob_hb := HBoxContainer.new()
-	lob_hb.add_theme_constant_override("separation", 10)
+	lob_hb.add_theme_constant_override("separation", 8)
 	lob_card.add_child(lob_hb)
 
 	_lob_bids_lbl = Label.new()
 	_lob_bids_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lob_bids_lbl.add_theme_font_size_override("font_size", 11)
+	_lob_bids_lbl.add_theme_font_size_override("font_size", 10)
 	_lob_bids_lbl.add_theme_color_override("font_color", ThemeHelper.COL_GREEN)
 	lob_hb.add_child(_lob_bids_lbl)
 
 	_lob_asks_lbl = Label.new()
 	_lob_asks_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lob_asks_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_lob_asks_lbl.add_theme_font_size_override("font_size", 11)
+	_lob_asks_lbl.add_theme_font_size_override("font_size", 10)
 	_lob_asks_lbl.add_theme_color_override("font_color", ThemeHelper.COL_RED)
 	lob_hb.add_child(_lob_asks_lbl)
 
-	# Slide-up Order Execution Drawer
 	_drawer_panel = PanelContainer.new()
-	_drawer_panel.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE_ALT, ThemeHelper.COL_BORDER, 12, 1, 10))
+	_drawer_panel.add_theme_stylebox_override("panel", ThemeHelper.make_panel_style(ThemeHelper.COL_SURFACE_ALT, ThemeHelper.COL_BORDER, 0, 1, 8))
 	root_vb.add_child(_drawer_panel)
 
 	var drawer_root := VBoxContainer.new()
-	drawer_root.add_theme_constant_override("separation", 6)
+	drawer_root.add_theme_constant_override("separation", 5)
 	_drawer_panel.add_child(drawer_root)
 
 	_drawer_toggle_btn = Button.new()
-	_drawer_toggle_btn.text = "▼ ORDER EXECUTION TICKET"
-	_drawer_toggle_btn.custom_minimum_size = Vector2(0.0, 34.0)
+	_drawer_toggle_btn.text = "v ORDER EXECUTION TICKET"
+	_drawer_toggle_btn.custom_minimum_size = Vector2(0.0, 28.0)
 	ThemeHelper.style_button(_drawer_toggle_btn, ThemeHelper.COL_SURFACE, ThemeHelper.COL_BORDER, ThemeHelper.COL_GOLD)
 	_drawer_toggle_btn.pressed.connect(_toggle_drawer)
 	drawer_root.add_child(_drawer_toggle_btn)
 
 	_drawer_body = VBoxContainer.new()
-	_drawer_body.add_theme_constant_override("separation", 6)
+	_drawer_body.add_theme_constant_override("separation", 5)
 	drawer_root.add_child(_drawer_body)
 
-	# Mode row (Trade vs AMM LP for Crypto)
 	var mode_hb := HBoxContainer.new()
 	mode_hb.add_theme_constant_override("separation", 6)
 	_drawer_body.add_child(mode_hb)
 
 	_btn_mode_trade = Button.new()
-	_btn_mode_trade.text = "ORDER BOOK TRADE"
+	_btn_mode_trade.text = "EXCHANGE ORDER"
 	_btn_mode_trade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_mode_trade.custom_minimum_size = Vector2(0.0, 36.0)
+	_btn_mode_trade.custom_minimum_size = Vector2(0.0, 30.0)
 	_btn_mode_trade.pressed.connect(func() -> void:
 		_mode = "TRADE"
 		_update_drawer_controls()
@@ -187,16 +202,15 @@ func _build_ui() -> void:
 	mode_hb.add_child(_btn_mode_trade)
 
 	_btn_mode_amm = Button.new()
-	_btn_mode_amm.text = "AMM LP (x*y=k)"
+	_btn_mode_amm.text = "LIQUIDITY POOL (AMM)"
 	_btn_mode_amm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_mode_amm.custom_minimum_size = Vector2(0.0, 36.0)
+	_btn_mode_amm.custom_minimum_size = Vector2(0.0, 30.0)
 	_btn_mode_amm.pressed.connect(func() -> void:
 		_mode = "AMM"
 		_update_drawer_controls()
 	)
 	mode_hb.add_child(_btn_mode_amm)
 
-	# Order Type buttons
 	var type_hb := HBoxContainer.new()
 	type_hb.add_theme_constant_override("separation", 4)
 	_drawer_body.add_child(type_hb)
@@ -205,8 +219,8 @@ func _build_ui() -> void:
 		var b := Button.new()
 		b.text = otype.replace("_", " ")
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0.0, 34.0)
-		b.add_theme_font_size_override("font_size", 11)
+		b.custom_minimum_size = Vector2(0.0, 28.0)
+		b.add_theme_font_size_override("font_size", 10)
 		b.pressed.connect(func() -> void:
 			_order_type = otype
 			if otype == "SHORT_SELL":
@@ -216,7 +230,6 @@ func _build_ui() -> void:
 		type_hb.add_child(b)
 		_type_buttons[otype] = b
 
-	# Side buttons (LONG / SHORT)
 	var side_hb := HBoxContainer.new()
 	side_hb.add_theme_constant_override("separation", 6)
 	_drawer_body.add_child(side_hb)
@@ -224,7 +237,7 @@ func _build_ui() -> void:
 	_btn_side_long = Button.new()
 	_btn_side_long.text = "BUY / LONG"
 	_btn_side_long.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_side_long.custom_minimum_size = Vector2(0.0, 38.0)
+	_btn_side_long.custom_minimum_size = Vector2(0.0, 32.0)
 	_btn_side_long.pressed.connect(func() -> void:
 		_side = "LONG"
 		if _order_type == "SHORT_SELL":
@@ -236,14 +249,13 @@ func _build_ui() -> void:
 	_btn_side_short = Button.new()
 	_btn_side_short.text = "SELL / SHORT"
 	_btn_side_short.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_side_short.custom_minimum_size = Vector2(0.0, 38.0)
+	_btn_side_short.custom_minimum_size = Vector2(0.0, 32.0)
 	_btn_side_short.pressed.connect(func() -> void:
 		_side = "SHORT"
 		_update_drawer_controls()
 	)
 	side_hb.add_child(_btn_side_short)
 
-	# Trigger price row (visible for Limit / Stop-Loss)
 	_trigger_row = HBoxContainer.new()
 	_trigger_row.add_theme_constant_override("separation", 8)
 	_drawer_body.add_child(_trigger_row)
@@ -251,17 +263,16 @@ func _build_ui() -> void:
 	var trig_lbl := Label.new()
 	trig_lbl.text = "Trigger Price ($):"
 	trig_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	trig_lbl.add_theme_font_size_override("font_size", 12)
+	trig_lbl.add_theme_font_size_override("font_size", 11)
 	_trigger_row.add_child(trig_lbl)
 
 	_trigger_spin = SpinBox.new()
 	_trigger_spin.min_value = 0.01
 	_trigger_spin.max_value = 500000.0
 	_trigger_spin.step = 0.1
-	_trigger_spin.custom_minimum_size = Vector2(150.0, 34.0)
+	_trigger_spin.custom_minimum_size = Vector2(140.0, 28.0)
 	_trigger_row.add_child(_trigger_spin)
 
-	# Quick % buttons
 	var pct_hb := HBoxContainer.new()
 	pct_hb.add_theme_constant_override("separation", 6)
 	_drawer_body.add_child(pct_hb)
@@ -277,7 +288,7 @@ func _build_ui() -> void:
 		var pb := Button.new()
 		pb.text = String(spec["label"])
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pb.custom_minimum_size = Vector2(0.0, 36.0)
+		pb.custom_minimum_size = Vector2(0.0, 30.0)
 		pb.pressed.connect(func() -> void:
 			_margin_pct = val
 			_update_drawer_controls()
@@ -285,13 +296,12 @@ func _build_ui() -> void:
 		pct_hb.add_child(pb)
 		_pct_buttons[val] = pb
 
-	# Leverage slider
 	_lev_row = VBoxContainer.new()
 	_lev_row.add_theme_constant_override("separation", 2)
 	_drawer_body.add_child(_lev_row)
 
 	_lev_label = Label.new()
-	_lev_label.add_theme_font_size_override("font_size", 12)
+	_lev_label.add_theme_font_size_override("font_size", 11)
 	_lev_label.add_theme_color_override("font_color", ThemeHelper.COL_TEXT)
 	_lev_row.add_child(_lev_label)
 
@@ -300,27 +310,26 @@ func _build_ui() -> void:
 	_lev_slider.max_value = 10.0
 	_lev_slider.step = 1.0
 	_lev_slider.value = _leverage
-	_lev_slider.custom_minimum_size = Vector2(0.0, 26.0)
+	_lev_slider.custom_minimum_size = Vector2(0.0, 20.0)
 	_lev_slider.value_changed.connect(func(v: float) -> void:
 		_leverage = v
 		_update_preview_text()
 	)
 	_lev_row.add_child(_lev_slider)
 
-	# Preview & Hold-to-Execute
 	_preview_lbl = Label.new()
-	_preview_lbl.add_theme_font_size_override("font_size", 11)
+	_preview_lbl.add_theme_font_size_override("font_size", 10)
 	_preview_lbl.add_theme_color_override("font_color", ThemeHelper.COL_MUTED)
 	_preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_drawer_body.add_child(_preview_lbl)
 
 	_hold_btn = HoldButton.new()
-	_hold_btn.custom_minimum_size = Vector2(0.0, 52.0)
+	_hold_btn.custom_minimum_size = Vector2(0.0, 42.0)
 	_hold_btn.confirmed.connect(_on_execute_confirmed)
 	_drawer_body.add_child(_hold_btn)
 
 	_feedback_lbl = Label.new()
-	_feedback_lbl.add_theme_font_size_override("font_size", 12)
+	_feedback_lbl.add_theme_font_size_override("font_size", 11)
 	_feedback_lbl.add_theme_color_override("font_color", ThemeHelper.COL_GOLD)
 	_feedback_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drawer_body.add_child(_feedback_lbl)
@@ -329,7 +338,7 @@ func _build_ui() -> void:
 func _toggle_drawer() -> void:
 	_drawer_open = not _drawer_open
 	_drawer_body.visible = _drawer_open
-	_drawer_toggle_btn.text = "▼ ORDER EXECUTION TICKET" if _drawer_open else "▲ EXPAND ORDER TICKET"
+	_drawer_toggle_btn.text = "v ORDER EXECUTION TICKET" if _drawer_open else "^ EXPAND ORDER TICKET"
 
 
 func _update_drawer_controls() -> void:
@@ -396,7 +405,7 @@ func _update_preview_text() -> void:
 	var margin_usd: float = maxf(0.0, MarketEngine.cash * _margin_pct)
 
 	if _mode == "AMM":
-		_preview_lbl.text = "Provide %s LP (50/50 x*y=k) · APY: %.0f%% · Audit: %.0f%% · Exposed to IL & Rug Risk" % [
+		_preview_lbl.text = "Allocate %s LP (50/50) · APY: %.0f%% · Audit: %.0f%% · Subject to IL & Protocol Risk" % [
 			ThemeHelper.format_usd(margin_usd),
 			float(a["amm_apy"]) * 100.0,
 			float(a["audit_score"]) * 100.0
@@ -407,7 +416,7 @@ func _update_preview_text() -> void:
 	var notional: float = margin_usd * _leverage
 	var slip_bps: float = MarketEngine.estimate_slippage_bps(current_symbol, notional)
 	var borrow_str: String = " · Borrow %.1f%% APR" % (float(a["borrow_apr"]) * 100.0) if _side == "SHORT" else ""
-	var gas_str: String = " · Gas $%.2f" % float(a["gas_fee"]) if float(a["gas_fee"]) > 0.0 else ""
+	var gas_str: String = " · Fee $%.2f" % float(a["gas_fee"]) if float(a["gas_fee"]) > 0.0 else ""
 	_lev_label.text = "Leverage: %.0fx   |   Margin: %s   |   Notional: %s" % [
 		_leverage, ThemeHelper.format_usd(margin_usd), ThemeHelper.format_usd(notional)
 	]
@@ -434,7 +443,7 @@ func _on_execute_confirmed() -> void:
 
 	if bool(res.get("ok", false)):
 		_feedback_lbl.add_theme_color_override("font_color", ThemeHelper.COL_GREEN)
-		_feedback_lbl.text = "Executed! %s %s (%s)" % [
+		_feedback_lbl.text = "Filled: %s %s (%s)" % [
 			"LP Added" if _mode == "AMM" else _side,
 			current_symbol,
 			ThemeHelper.format_usd(margin_usd)
@@ -446,6 +455,8 @@ func _on_execute_confirmed() -> void:
 
 
 func _refresh_view() -> void:
+	_dirty = false
+	_last_refresh_ms = Time.get_ticks_msec()
 	if not MarketEngine.assets.has(current_symbol):
 		return
 	var a: Dictionary = MarketEngine.assets[current_symbol]
@@ -459,26 +470,23 @@ func _refresh_view() -> void:
 
 	if String(a["asset_class"]) == "EQUITY":
 		var hrs: int = maxi(0, int(a["ex_dividend_date"]) - MarketEngine.current_tick)
-		_asset_meta.text = "%s · WHT %.1f%% · Div $%.2f (%.1f%%) · Ex-Div in %dh · Regime: %s" % [
+		_asset_meta.text = "%s · WHT %.1f%% · Div $%.2f (%.1f%%) · Ex-Date in %dh" % [
 			String(a["jurisdiction"]),
 			float(a["wht_rate"]) * 100.0,
 			float(a["dividend_per_share"]),
 			float(a["dividend_yield"]) * 100.0,
-			hrs,
-			String(a["regime"])
+			hrs
 		]
 	else:
-		_asset_meta.text = "24/7 Crypto · Funding %+.3f%%/8h · AMM APY %.0f%% · Audit %.0f%% · %s" % [
+		_asset_meta.text = "24/7 Digital Asset · Funding %+.3f%%/8h · Pool APY %.0f%% · Audit %.0f%%" % [
 			float(a["funding_rate"]) * 100.0,
 			float(a["amm_apy"]) * 100.0,
-			float(a["audit_score"]) * 100.0,
-			"RUGGED!" if bool(a["rugged"]) else String(a["regime"])
+			float(a["audit_score"]) * 100.0
 		]
 
 	_chart.set_symbol_and_candles(current_symbol, a["candles"])
 
-	# LOB top-2 summary
-	var ob: Dictionary = a.get("order_book", {})
+	var ob: Dictionary = MarketEngine.get_order_book(current_symbol)
 	var bids: Array = ob.get("bids", [])
 	var asks: Array = ob.get("asks", [])
 	if bids.size() >= 2 and asks.size() >= 2:

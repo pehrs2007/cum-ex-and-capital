@@ -40,4 +40,4 @@ func _draw() -> void:
 		var y: float = pad_y + (1.0 - norm) * usable_h
 		poly.append(Vector2(x, y))
 
-	draw_polyline(poly, line_color, 2.0, true)
+	draw_polyline(poly, line_color, 1.5, false)

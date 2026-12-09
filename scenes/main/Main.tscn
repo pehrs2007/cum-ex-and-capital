@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scenes/main/Main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/ui/MarketsView.tscn" id="2_markets"]
 [ext_resource type="PackedScene" path="res://scenes/ui/TradeView.tscn" id="3_trade"]
 [ext_resource type="PackedScene" path="res://scenes/ui/CumExDeskView.tscn" id="4_desk"]
 [ext_resource type="PackedScene" path="res://scenes/ui/PortfolioView.tscn" id="5_port"]
+[ext_resource type="Script" path="res://scenes/components/OfficeScene.gd" id="6_office"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -22,7 +23,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.0431373, 0.0588235, 0.0901961, 1)
+color = Color(0.0745098, 0.0862745, 0.101961, 1)
 
 [node name="MainLayout" type="VBoxContainer" parent="."]
 layout_mode = 1
@@ -35,6 +36,11 @@ theme_override_constants/separation = 0
 
 [node name="TopHudPanel" type="PanelContainer" parent="MainLayout"]
 layout_mode = 2
+
+[node name="OfficeScene" type="Control" parent="MainLayout"]
+layout_mode = 2
+custom_minimum_size = Vector2(320, 152)
+script = ExtResource("6_office")
 
 [node name="ContentMargin" type="MarginContainer" parent="MainLayout"]
 layout_mode = 2
@@ -65,4 +71,4 @@ layout_mode = 1
 
 [node name="BottomNavPanel" type="PanelContainer" parent="MainLayout"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 84)
+custom_minimum_size = Vector2(0, 56)

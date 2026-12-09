@@ -259,7 +259,7 @@ func _draw() -> void:
 		ema_pts.append(Vector2(cx, y_ema))
 
 	if ema_pts.size() >= 2:
-		draw_polyline(ema_pts, ThemeHelper.COL_CYAN, 1.6, true)
+		draw_polyline(ema_pts, ThemeHelper.COL_CYAN, 1.5, false)
 
 	# Latest price dashed line
 	var last_c: Dictionary = candles[end_idx - 1]

@@ -14,7 +14,7 @@ signal rug_pull_occurred(symbol: String, loss_usd: float)
 signal log_event(category: String, message: String)
 
 const STARTING_CASH: float = 250000.0
-const MAX_CANDLES: int = 360
+const MAX_CANDLES: int = 160
 const MAINTENANCE_MARGIN_RATE: float = 0.065
 const HOURS_PER_YEAR: float = 8760.0
 const TRADING_HOURS_PER_YEAR: float = 2016.0 # 252 * 8
@@ -25,7 +25,7 @@ var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var current_tick: int = 9 # Start Day 1 (Monday) at 09:00 market open
 var speed_multiplier: int = 1 # 0 = Pause, 1, 5, 20
 var _tick_accumulator: float = 0.0
-var is_frozen: bool = false # Set true if domestic accounts are frozen during Dawn Raid
+var is_frozen: bool = false # Set true if domestic accounts are frozen during audit
 var is_game_over: bool = false
 
 var cash: float = STARTING_CASH
@@ -38,7 +38,7 @@ var event_log: Array = [] # Recent timestamped events
 
 var _next_id: int = 1
 var _margin_call_active: bool = false
-var _autosave_counter: int = 0
+var _last_autosave_ms: int = 0
 
 
 func _ready() -> void:
@@ -62,13 +62,13 @@ func reset_simulation(new_seed: int = 20250401) -> void:
 	event_log.clear()
 	_next_id = 1
 	_margin_call_active = false
-	_autosave_counter = 0
+	_last_autosave_ms = Time.get_ticks_msec()
 
 	assets = AssetGenerator.generate_all_assets(sim_seed)
 	for sym: String in assets.keys():
-		_rebuild_order_book(assets[sym])
+		assets[sym]["lob_imbalance"] = rng.randf_range(-0.3, 0.3)
 
-	_push_log("SYSTEM", "Market open. Starting capital: $%.0f" % cash)
+	_push_log("DESK", "Frankfurt session open. Desk allocation: $%.0f" % cash)
 	market_updated.emit()
 
 
@@ -80,11 +80,21 @@ func _process(delta: float) -> void:
 	var steps: int = int(floor(_tick_accumulator))
 	if steps > 0:
 		_tick_accumulator -= float(steps)
-		steps = mini(steps, 10) # Cap per-frame work for smooth mobile WebGL FPS
+		steps = mini(steps, 10) # Cap per-frame work for smooth WebGL FPS
 		for _i: int in range(steps):
-			advance_tick()
+			advance_tick(false)
 			if is_game_over:
 				break
+		market_updated.emit()
+		_maybe_autosave()
+
+
+func _maybe_autosave() -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _last_autosave_ms >= 30000:
+		_last_autosave_ms = now_ms
+		if SaveManager != null:
+			SaveManager.save_game()
 
 
 func set_speed(mult: int) -> void:
@@ -97,14 +107,16 @@ func skip_to_next_ex_div() -> void:
 	var target_tick: int = get_next_ex_div_tick()
 	if target_tick <= current_tick:
 		return
-	# Stop 4 ticks before the ex-dividend market open so player can structure deals!
+	# Stop 4 ticks before the ex-dividend market open
 	var stop_tick: int = maxi(current_tick + 1, target_tick - 4)
 	var max_jump: int = 240
 	var steps: int = mini(stop_tick - current_tick, max_jump)
 	for _i: int in range(steps):
-		advance_tick()
+		advance_tick(false)
 		if is_game_over or _margin_call_active:
 			break
+	market_updated.emit()
+	_maybe_autosave()
 
 
 func get_next_ex_div_tick() -> int:
@@ -135,7 +147,7 @@ func format_tick_time(tick: int = -1) -> String:
 	return "D%d %s %02d:00" % [day, wd, hour]
 
 
-func advance_tick() -> void:
+func advance_tick(emit_ui: bool = true) -> void:
 	if is_game_over:
 		return
 	current_tick += 1
@@ -156,13 +168,8 @@ func advance_tick() -> void:
 	_check_margin_and_liquidations()
 
 	tick_advanced.emit(current_tick)
-	market_updated.emit()
-
-	_autosave_counter += 1
-	if _autosave_counter >= 24:
-		_autosave_counter = 0
-		if SaveManager != null:
-			SaveManager.save_game()
+	if emit_ui:
+		market_updated.emit()
 
 
 func _step_equity_tick(a: Dictionary) -> void:
@@ -185,7 +192,7 @@ func _step_equity_tick(a: Dictionary) -> void:
 	var sigma: float = float(a["sigma"]) * regime_params.y
 	var dt: float = 1.0 / TRADING_HOURS_PER_YEAR
 
-	var lob_imbalance: float = _compute_lob_imbalance(a)
+	var lob_imbalance: float = float(a.get("lob_imbalance", 0.0))
 	var z: float = rng.randfn(0.0, 1.0)
 	var ret: float = (mu - 0.5 * sigma * sigma) * dt + sigma * sqrt(dt) * z + lob_imbalance * 0.0012
 	var close_p: float = maxf(0.10, open_p * exp(ret))
@@ -196,8 +203,8 @@ func _step_equity_tick(a: Dictionary) -> void:
 	var vol: float = float(a["lob_depth_usd"]) * rng.randf_range(0.08, 0.35) * (1.0 + absf(ret) * 40.0)
 
 	a["price"] = close_p
+	a["lob_imbalance"] = clampf(lob_imbalance * 0.65 + rng.randf_range(-0.35, 0.35), -1.0, 1.0)
 	_append_candle(a, open_p, high_p, low_p, close_p, vol, ex_div_hit)
-	_rebuild_order_book(a)
 
 
 func _step_crypto_tick(a: Dictionary) -> void:
@@ -207,7 +214,6 @@ func _step_crypto_tick(a: Dictionary) -> void:
 		var c: float = maxf(0.0001, p * rng.randf_range(0.96, 1.03))
 		a["price"] = c
 		_append_candle(a, p, maxf(p, c) * 1.02, minf(p, c) * 0.98, c, 2500.0, false)
-		_rebuild_order_book(a)
 		return
 
 	_update_regime(a, true)
@@ -223,7 +229,7 @@ func _step_crypto_tick(a: Dictionary) -> void:
 	if absf(z) > 2.0:
 		z *= clampf(kurtosis * 0.65, 1.15, 3.2)
 
-	var lob_imbalance: float = _compute_lob_imbalance(a)
+	var lob_imbalance: float = float(a.get("lob_imbalance", 0.0))
 	var ret: float = (mu - 0.5 * sigma * sigma) * dt + sigma * sqrt(dt) * z + lob_imbalance * 0.0025
 
 	# Liquidation cascade amplification on sharp moves
@@ -242,6 +248,7 @@ func _step_crypto_tick(a: Dictionary) -> void:
 	var vol: float = float(a["lob_depth_usd"]) * rng.randf_range(0.15, 0.65) * (1.0 + absf(ret) * 60.0)
 
 	a["price"] = close_p
+	a["lob_imbalance"] = clampf(lob_imbalance * 0.60 + rng.randf_range(-0.4, 0.4), -1.0, 1.0)
 	# Keep AMM constant product x * y = k synced to external price via arbitrageurs
 	var k: float = float(a["amm_k"])
 	if k > 0.0:
@@ -249,7 +256,6 @@ func _step_crypto_tick(a: Dictionary) -> void:
 		a["amm_reserve_token"] = sqrt(k / close_p)
 
 	_append_candle(a, open_p, high_p, low_p, close_p, vol, false)
-	_rebuild_order_book(a)
 
 
 func _update_regime(a: Dictionary, is_crypto: bool) -> void:
@@ -303,45 +309,31 @@ func _append_candle(
 		"volume": v,
 		"ex_div": ex_div,
 	})
-	if candles.size() > MAX_CANDLES:
-		candles.pop_front()
+	if candles.size() > MAX_CANDLES + 20:
+		candles = candles.slice(candles.size() - MAX_CANDLES)
+		a["candles"] = candles
 	var idx_24: int = maxi(0, candles.size() - 24)
 	a["open_24h"] = float(candles[idx_24]["close"])
 
 
-func _rebuild_order_book(a: Dictionary) -> void:
+## Lazy order book builder: only computes top-2 depth when queried by the active chart view.
+func get_order_book(symbol: String) -> Dictionary:
+	if not assets.has(symbol):
+		return {"bids": [], "asks": []}
+	var a: Dictionary = assets[symbol]
 	var mid: float = float(a["price"])
 	var spread_half: float = mid * (float(a["spread_bps"]) / 20000.0)
 	var base_depth: float = float(a["lob_depth_usd"]) * 0.2
+	var imb: float = float(a.get("lob_imbalance", 0.0))
+	var bid_mult: float = 1.0 + imb * 0.45
+	var ask_mult: float = 1.0 - imb * 0.45
 	var bids: Array = []
 	var asks: Array = []
-
-	for lvl: int in range(5):
+	for lvl: int in range(2):
 		var step: float = float(lvl + 1) * spread_half * (1.0 + float(lvl) * 0.35)
-		var bid_p: float = maxf(0.0001, mid - step)
-		var ask_p: float = mid + step
-		var bid_sz: float = base_depth * rng.randf_range(0.55, 1.65) * (1.0 + float(lvl) * 0.25)
-		var ask_sz: float = base_depth * rng.randf_range(0.55, 1.65) * (1.0 + float(lvl) * 0.25)
-		bids.append({"price": bid_p, "usd": bid_sz})
-		asks.append({"price": ask_p, "usd": ask_sz})
-
-	a["order_book"] = {"bids": bids, "asks": asks}
-
-
-func _compute_lob_imbalance(a: Dictionary) -> float:
-	var ob: Dictionary = a["order_book"]
-	var bids: Array = ob.get("bids", [])
-	var asks: Array = ob.get("asks", [])
-	var bid_sum: float = 0.0
-	var ask_sum: float = 0.0
-	for b: Dictionary in bids:
-		bid_sum += float(b["usd"])
-	for ak: Dictionary in asks:
-		ask_sum += float(ak["usd"])
-	var total: float = bid_sum + ask_sum
-	if total <= 0.001:
-		return 0.0
-	return clampf((bid_sum - ask_sum) / total, -1.0, 1.0)
+		bids.append({"price": maxf(0.0001, mid - step), "usd": base_depth * bid_mult * (1.0 + float(lvl) * 0.3)})
+		asks.append({"price": mid + step, "usd": base_depth * ask_mult * (1.0 + float(lvl) * 0.3)})
+	return {"bids": bids, "asks": asks}
 
 
 func estimate_slippage_bps(symbol: String, notional_usd: float) -> float:
@@ -836,18 +828,26 @@ func get_sorted_symbols(asset_class: String) -> Array[String]:
 
 
 func serialize_state() -> Dictionary:
+	var compact_assets: Dictionary = {}
+	for sym: String in assets.keys():
+		var a: Dictionary = assets[sym].duplicate(false)
+		var candles: Array = a.get("candles", [])
+		if candles.size() > 60:
+			a["candles"] = candles.slice(candles.size() - 60)
+		a.erase("order_book")
+		compact_assets[sym] = a
 	return {
 		"sim_seed": sim_seed,
 		"current_tick": current_tick,
 		"cash": cash,
 		"is_frozen": is_frozen,
 		"is_game_over": is_game_over,
-		"assets": assets,
+		"assets": compact_assets,
 		"positions": positions,
 		"pending_orders": pending_orders,
 		"pending_dividends": pending_dividends,
 		"amm_positions": amm_positions,
-		"event_log": event_log,
+		"event_log": event_log.slice(0, mini(30, event_log.size())),
 		"_next_id": _next_id,
 	}
 
