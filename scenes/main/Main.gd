@@ -20,6 +20,7 @@ extends Control
 @onready var _desk_view: Control = $AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack/CumExDeskView
 @onready var _portfolio_view: Control = $AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack/PortfolioView
 var _quant_lab_view: QuantLabView
+var _mail_view: MailView
 
 var _active_tab: String = "MARKETS"
 var _panel_open: bool = false
@@ -33,6 +34,7 @@ var _toast_tween: Tween
 # Diegetic window header containers (swapped depending on PC / Paper / Phone)
 var _pc_header: VBoxContainer
 var _pc_title_lbl: Label
+var _pc_btn_mail: Button
 var _pc_btn_quotes: Button
 var _pc_btn_order: Button
 var _pc_btn_quant: Button
@@ -53,6 +55,13 @@ var _modal_title: Label
 var _modal_body: Label
 var _modal_actions: VBoxContainer
 
+var _tutorial_panel: PanelContainer
+var _tutorial_step_lbl: Label
+var _tutorial_body_lbl: Label
+var _tutorial_next_btn: Button
+var _tutorial_active: bool = false
+var _tutorial_step: int = 0
+
 
 func _ready() -> void:
 	_build_top_hud()
@@ -69,14 +78,20 @@ func _ready() -> void:
 	MarketEngine.market_updated.connect(_on_hud_signal)
 	MarketEngine.margin_call_triggered.connect(_on_margin_call)
 	MarketEngine.rug_pull_occurred.connect(_on_rug_pull)
-	SettlementEngine.settlement_updated.connect(func() -> void: _refresh_hud(true))
+	SettlementEngine.settlement_updated.connect(func() -> void:
+		_check_mail_triggers()
+		_refresh_hud(true)
+	)
 	SettlementEngine.dawn_raid_triggered.connect(_on_dawn_raid)
 
+	var is_fresh: bool = true
 	if SaveManager.has_save():
-		SaveManager.load_game()
+		is_fresh = not SaveManager.load_game()
 
 	_set_active_view_nodes("MARKETS")
 	_refresh_hud(true)
+	if is_fresh:
+		_show_toast("New email from Dr. Klaus Weber — Click Mail (3) for desk orientation.")
 
 
 func _ensure_quant_lab() -> QuantLabView:
@@ -87,9 +102,32 @@ func _ensure_quant_lab() -> QuantLabView:
 		_views_stack.add_child(_quant_lab_view)
 		_quant_lab_view.module_certified.connect(func(_idx: int, total: int) -> void:
 			_show_toast("Econometrics Module Certified! Curriculum Progress: %d / 6" % total)
+			_check_mail_triggers()
 			_refresh_hud(true)
 		)
 	return _quant_lab_view
+
+
+func _ensure_mail_view() -> MailView:
+	if _mail_view == null:
+		_mail_view = MailView.new()
+		_mail_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_mail_view.visible = false
+		_views_stack.add_child(_mail_view)
+		_mail_view.unread_changed.connect(func(_c: int) -> void: _refresh_hud(true))
+		_mail_view.jump_requested.connect(func(target_tab: String, quant_mod: int) -> void:
+			if target_tab == "QUANTLAB" and quant_mod >= 0:
+				_ensure_quant_lab().open_module(quant_mod)
+			_open_app_tab(target_tab)
+		)
+	return _mail_view
+
+
+func _check_mail_triggers() -> void:
+	var cert_n: int = _quant_lab_view.get_certified_count() if _quant_lab_view != null else 0
+	var subj: String = _ensure_mail_view().check_progress_triggers(cert_n)
+	if subj != "":
+		_show_toast("New email from Dr. Weber: %s" % subj)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -180,6 +218,17 @@ func _build_top_hud() -> void:
 	)
 	row.add_child(btn_skip)
 
+	var btn_guide := Button.new()
+	btn_guide.text = "? Mail"
+	btn_guide.custom_minimum_size = Vector2(54.0, 22.0)
+	btn_guide.add_theme_font_size_override("font_size", 10)
+	ThemeHelper.style_button(btn_guide, ThemeHelper.COL_CYAN.darkened(0.72), ThemeHelper.COL_CYAN, ThemeHelper.COL_TEXT)
+	btn_guide.pressed.connect(func() -> void:
+		_bounce_control(btn_guide)
+		_open_app_tab("MAIL")
+	)
+	row.add_child(btn_guide)
+
 	_alert_banner = Label.new()
 	_alert_banner.visible = false
 	_alert_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -235,9 +284,19 @@ func _build_diegetic_headers() -> void:
 	menu_lbl.add_theme_color_override("font_color", ThemeHelper.COL_INK)
 	menu_bar.add_child(menu_lbl)
 
+	_pc_btn_mail = Button.new()
+	_pc_btn_mail.text = "Mail.exe (3)"
+	_pc_btn_mail.custom_minimum_size = Vector2(88.0, 22.0)
+	_pc_btn_mail.add_theme_font_size_override("font_size", 10)
+	_pc_btn_mail.pressed.connect(func() -> void:
+		_bounce_control(_pc_btn_mail)
+		_open_app_tab("MAIL")
+	)
+	menu_bar.add_child(_pc_btn_mail)
+
 	_pc_btn_quotes = Button.new()
 	_pc_btn_quotes.text = "Quotes.exe"
-	_pc_btn_quotes.custom_minimum_size = Vector2(90.0, 22.0)
+	_pc_btn_quotes.custom_minimum_size = Vector2(84.0, 22.0)
 	_pc_btn_quotes.add_theme_font_size_override("font_size", 10)
 	_pc_btn_quotes.pressed.connect(func() -> void:
 		_bounce_control(_pc_btn_quotes)
@@ -247,7 +306,7 @@ func _build_diegetic_headers() -> void:
 
 	_pc_btn_order = Button.new()
 	_pc_btn_order.text = "OrderTicket.exe"
-	_pc_btn_order.custom_minimum_size = Vector2(100.0, 22.0)
+	_pc_btn_order.custom_minimum_size = Vector2(96.0, 22.0)
 	_pc_btn_order.add_theme_font_size_override("font_size", 10)
 	_pc_btn_order.pressed.connect(func() -> void:
 		_bounce_control(_pc_btn_order)
@@ -257,7 +316,7 @@ func _build_diegetic_headers() -> void:
 
 	_pc_btn_quant = Button.new()
 	_pc_btn_quant.text = "QuantLab.exe (0/6)"
-	_pc_btn_quant.custom_minimum_size = Vector2(118.0, 22.0)
+	_pc_btn_quant.custom_minimum_size = Vector2(114.0, 22.0)
 	_pc_btn_quant.add_theme_font_size_override("font_size", 10)
 	_pc_btn_quant.pressed.connect(func() -> void:
 		_bounce_control(_pc_btn_quant)
@@ -327,7 +386,7 @@ func _build_diegetic_headers() -> void:
 
 
 func _apply_diegetic_frame(tab_id: String) -> void:
-	var is_pc: bool = (tab_id == "MARKETS" or tab_id == "TRADE" or tab_id == "QUANTLAB")
+	var is_pc: bool = (tab_id == "MARKETS" or tab_id == "TRADE" or tab_id == "QUANTLAB" or tab_id == "MAIL")
 	var is_paper: bool = (tab_id == "DESK")
 	var is_phone: bool = (tab_id == "PORTFOLIO")
 
@@ -337,8 +396,20 @@ func _apply_diegetic_frame(tab_id: String) -> void:
 
 	if is_pc:
 		_app_window.add_theme_stylebox_override("panel", ThemeHelper.make_bevel_style(ThemeHelper.COL_PC_CHROME, 6, false))
-		var exe_name: String = "Quotes.exe" if tab_id == "MARKETS" else ("OrderTicket.exe" if tab_id == "TRADE" else "QuantLab.exe — Financial Econometrics")
+		var exe_name: String = "Quotes.exe"
+		if tab_id == "TRADE":
+			exe_name = "OrderTicket.exe"
+		elif tab_id == "QUANTLAB":
+			exe_name = "QuantLab.exe — Financial Econometrics"
+		elif tab_id == "MAIL":
+			exe_name = "Mail.exe — Inbox (Rhein-Main Capital)"
 		_pc_title_lbl.text = "Rhein-Main Workstation v4.3 — [%s]" % exe_name
+		ThemeHelper.style_button(
+			_pc_btn_mail,
+			ThemeHelper.COL_PC_LIGHT if tab_id == "MAIL" else ThemeHelper.COL_PC_CHROME,
+			ThemeHelper.COL_PC_DARK,
+			ThemeHelper.COL_INK
+		)
 		ThemeHelper.style_button(
 			_pc_btn_quotes,
 			ThemeHelper.COL_PC_LIGHT if tab_id == "MARKETS" else ThemeHelper.COL_PC_CHROME,
@@ -370,8 +441,8 @@ func _apply_diegetic_frame(tab_id: String) -> void:
 
 
 func _build_desk_dock() -> void:
-	_desk_dock.offset_left = -330.0
-	_desk_dock.offset_right = 330.0
+	_desk_dock.offset_left = -380.0
+	_desk_dock.offset_right = 380.0
 	_desk_dock.add_theme_stylebox_override(
 		"panel",
 		ThemeHelper.make_panel_style(Color(0.075, 0.086, 0.106, 0.80), Color(0.35, 0.31, 0.24, 0.85), 0, 1, 4)
@@ -381,6 +452,7 @@ func _build_desk_dock() -> void:
 	_desk_dock.add_child(hb)
 
 	var items: Array[Dictionary] = [
+		{"id": "MAIL", "label": "Mail (3)"},
 		{"id": "QUANTLAB", "label": "Quant Lab (0/6)"},
 		{"id": "MARKETS", "label": "PC: Quotes"},
 		{"id": "TRADE", "label": "PC: Order"},
@@ -513,6 +585,8 @@ func _get_view_node(tab_id: String) -> Control:
 			return _portfolio_view
 		"QUANTLAB":
 			return _ensure_quant_lab()
+		"MAIL":
+			return _ensure_mail_view()
 		_:
 			return _markets_view
 
@@ -527,6 +601,10 @@ func _set_active_view_nodes(tab_id: String) -> void:
 		_ensure_quant_lab().visible = true
 	elif _quant_lab_view != null:
 		_quant_lab_view.visible = false
+	if tab_id == "MAIL":
+		_ensure_mail_view().visible = true
+	elif _mail_view != null:
+		_mail_view.visible = false
 
 	match tab_id:
 		"MARKETS":
@@ -588,6 +666,12 @@ func _refresh_hud(_force: bool = false) -> void:
 	_pc_btn_quant.text = "QuantLab.exe (%d/6)" % cert_n
 	var dock_q_btn: Button = _dock_buttons["QUANTLAB"]
 	dock_q_btn.text = "Quant Lab (%d/6)" % cert_n
+
+	var unread_n: int = _mail_view.get_unread_count() if _mail_view != null else 3
+	_office_scene.unread_mail_count = unread_n
+	_pc_btn_mail.text = "Mail.exe (%d)" % unread_n if unread_n > 0 else "Mail.exe"
+	var dock_m_btn: Button = _dock_buttons["MAIL"]
+	dock_m_btn.text = "Mail (%d)" % unread_n if unread_n > 0 else "Mail"
 
 	_update_speed_styles()
 

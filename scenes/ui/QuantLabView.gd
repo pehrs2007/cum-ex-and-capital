@@ -175,6 +175,10 @@ func _build_ui() -> void:
 	foot_hb.add_child(_feedback_lbl)
 
 
+func open_module(idx: int) -> void:
+	_select_module(idx)
+
+
 func _select_module(idx: int) -> void:
 	_active_mod = clampi(idx, 0, 5)
 	_feedback_lbl.text = ""

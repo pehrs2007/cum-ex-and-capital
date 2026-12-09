@@ -44,6 +44,7 @@ var _typing_timer: float = 0.0
 var _time: float = 0.0
 var _lamp_on: bool = true
 var _lamp_alpha: float = 1.0
+var unread_mail_count: int = 3
 var _hovered_id: String = ""
 var _hover_alpha: Dictionary = {}
 var _click_ripples: Array[Dictionary] = []
@@ -135,11 +136,15 @@ func _init_dust_motes() -> void:
 func zoom_to_target(action_id: String) -> void:
 	var target_focus: Vector2 = Vector2(0.5, 0.5)
 	var target_zoom: float = 1.0
-	for hs: Dictionary in _hotspots:
-		if String(hs["id"]) == action_id:
-			target_focus = hs["focus"]
-			target_zoom = float(hs["zoom"])
-			break
+	if action_id == "MAIL":
+		target_focus = Vector2(0.415, 0.380)
+		target_zoom = 1.62
+	else:
+		for hs: Dictionary in _hotspots:
+			if String(hs["id"]) == action_id:
+				target_focus = hs["focus"]
+				target_zoom = float(hs["zoom"])
+				break
 	_is_zoomed = (target_zoom > 1.01)
 	_hovered_id = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
@@ -166,7 +171,7 @@ func _animate_camera(target_focus: Vector2, target_zoom: float, duration: float)
 
 func _animate_hand_for_action(action_id: String) -> void:
 	match action_id:
-		"MARKETS", "TRADE", "QUANTLAB":
+		"MARKETS", "TRADE", "QUANTLAB", "MAIL":
 			# Hands move to keyboard & mouse and type briskly
 			_typing_timer = 0.75
 			_reach_left_hand(LEFT_HOME_UV + Vector2(0.05, -0.05), 0.05, 0.16, false)
@@ -480,6 +485,13 @@ func _draw_monitor_activity(dr: Rect2) -> void:
 	draw_rect(Rect2(cell_pos, Vector2(0.022 * dr.size.x, 0.014 * dr.size.y)), Color(0.22, 0.80, 0.46, 0.28 * pulse), true)
 	var cell2: Vector2 = _uv_to_screen(Vector2(0.415, 0.395), dr)
 	draw_rect(Rect2(cell2, Vector2(0.030 * dr.size.x, 0.012 * dr.size.y)), Color(0.90, 0.68, 0.25, 0.24 * (1.0 - pulse)), true)
+
+	if unread_mail_count > 0 and not _is_zoomed:
+		var mpos: Vector2 = _uv_to_screen(Vector2(0.465, 0.215), dr)
+		var m_pulse: float = 0.65 + 0.35 * sin(_time * 3.8)
+		draw_rect(Rect2(mpos, Vector2(56.0, 16.0)), Color(0.92, 0.72, 0.22, 0.92 * m_pulse), true)
+		draw_rect(Rect2(mpos, Vector2(56.0, 16.0)), Color("222428"), false, 1.0)
+		draw_string(ThemeDB.fallback_font, mpos + Vector2(5.0, 12.0), "MAIL (%d)" % unread_mail_count, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("1a1c20"))
 
 
 func _draw_hardware_leds(dr: Rect2) -> void:
