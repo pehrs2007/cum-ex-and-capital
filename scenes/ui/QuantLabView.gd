@@ -7,14 +7,14 @@ extends VBoxContainer
 
 signal module_certified(module_idx: int, total_certified: int)
 
-const MODULE_TITLES: PackedStringArray = PackedStringArray([
+const MODULE_TITLES: Array = [
 	"1. Stylized Facts",
 	"2. GARCH(1,1)",
 	"3. Leverage/EGARCH",
 	"4. SV & Particles",
 	"5. GAS Shield",
 	"6. DCC Contagion",
-])
+]
 
 var _active_mod: int = 0
 var _certified: Array[bool] = [false, false, false, false, false, false]
