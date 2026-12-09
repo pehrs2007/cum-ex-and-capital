@@ -14,10 +14,12 @@ extends Control
 @onready var _top_hud_panel: PanelContainer = $TopHudPanel
 @onready var _desk_dock: PanelContainer = $DeskDock
 
+@onready var _views_stack: Control = $AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack
 @onready var _markets_view: MarketsView = $AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack/MarketsView
 @onready var _trade_view: TradeView = $AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack/TradeView
 @onready var _desk_view: Control = $AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack/CumExDeskView
 @onready var _portfolio_view: Control = $AppWindowMargin/AppWindow/AppWindowVBox/ViewsStack/PortfolioView
+var _quant_lab_view: QuantLabView
 
 var _active_tab: String = "MARKETS"
 var _panel_open: bool = false
@@ -33,6 +35,7 @@ var _pc_header: VBoxContainer
 var _pc_title_lbl: Label
 var _pc_btn_quotes: Button
 var _pc_btn_order: Button
+var _pc_btn_quant: Button
 var _paper_header: PanelContainer
 var _paper_title_lbl: Label
 var _phone_header: PanelContainer
@@ -52,6 +55,15 @@ var _modal_actions: VBoxContainer
 
 
 func _ready() -> void:
+	_quant_lab_view = QuantLabView.new()
+	_quant_lab_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_quant_lab_view.visible = false
+	_views_stack.add_child(_quant_lab_view)
+	_quant_lab_view.module_certified.connect(func(_idx: int, total: int) -> void:
+		_show_toast("Econometrics Module Certified! Curriculum Progress: %d / 6" % total)
+		_refresh_hud(true)
+	)
+
 	_build_top_hud()
 	_build_diegetic_headers()
 	_build_desk_dock()
@@ -231,13 +243,23 @@ func _build_diegetic_headers() -> void:
 
 	_pc_btn_order = Button.new()
 	_pc_btn_order.text = "OrderTicket.exe"
-	_pc_btn_order.custom_minimum_size = Vector2(106.0, 22.0)
+	_pc_btn_order.custom_minimum_size = Vector2(100.0, 22.0)
 	_pc_btn_order.add_theme_font_size_override("font_size", 10)
 	_pc_btn_order.pressed.connect(func() -> void:
 		_bounce_control(_pc_btn_order)
 		_open_app_tab("TRADE")
 	)
 	menu_bar.add_child(_pc_btn_order)
+
+	_pc_btn_quant = Button.new()
+	_pc_btn_quant.text = "QuantLab.exe (0/6)"
+	_pc_btn_quant.custom_minimum_size = Vector2(118.0, 22.0)
+	_pc_btn_quant.add_theme_font_size_override("font_size", 10)
+	_pc_btn_quant.pressed.connect(func() -> void:
+		_bounce_control(_pc_btn_quant)
+		_open_app_tab("QUANTLAB")
+	)
+	menu_bar.add_child(_pc_btn_quant)
 
 	# 2. Physical Manila Folder Tab Header (Wooden In-Tray Paper Dossier)
 	_paper_header = PanelContainer.new()
@@ -301,7 +323,7 @@ func _build_diegetic_headers() -> void:
 
 
 func _apply_diegetic_frame(tab_id: String) -> void:
-	var is_pc: bool = (tab_id == "MARKETS" or tab_id == "TRADE")
+	var is_pc: bool = (tab_id == "MARKETS" or tab_id == "TRADE" or tab_id == "QUANTLAB")
 	var is_paper: bool = (tab_id == "DESK")
 	var is_phone: bool = (tab_id == "PORTFOLIO")
 
@@ -311,7 +333,8 @@ func _apply_diegetic_frame(tab_id: String) -> void:
 
 	if is_pc:
 		_app_window.add_theme_stylebox_override("panel", ThemeHelper.make_bevel_style(ThemeHelper.COL_PC_CHROME, 6, false))
-		_pc_title_lbl.text = "Rhein-Main Workstation v4.3 — [%s]" % ("Quotes.exe" if tab_id == "MARKETS" else "OrderTicket.exe")
+		var exe_name: String = "Quotes.exe" if tab_id == "MARKETS" else ("OrderTicket.exe" if tab_id == "TRADE" else "QuantLab.exe — Financial Econometrics")
+		_pc_title_lbl.text = "Rhein-Main Workstation v4.3 — [%s]" % exe_name
 		ThemeHelper.style_button(
 			_pc_btn_quotes,
 			ThemeHelper.COL_PC_LIGHT if tab_id == "MARKETS" else ThemeHelper.COL_PC_CHROME,
@@ -321,6 +344,12 @@ func _apply_diegetic_frame(tab_id: String) -> void:
 		ThemeHelper.style_button(
 			_pc_btn_order,
 			ThemeHelper.COL_PC_LIGHT if tab_id == "TRADE" else ThemeHelper.COL_PC_CHROME,
+			ThemeHelper.COL_PC_DARK,
+			ThemeHelper.COL_INK
+		)
+		ThemeHelper.style_button(
+			_pc_btn_quant,
+			ThemeHelper.COL_PC_LIGHT if tab_id == "QUANTLAB" else ThemeHelper.COL_PC_CHROME,
 			ThemeHelper.COL_PC_DARK,
 			ThemeHelper.COL_INK
 		)
@@ -337,19 +366,22 @@ func _apply_diegetic_frame(tab_id: String) -> void:
 
 
 func _build_desk_dock() -> void:
+	_desk_dock.offset_left = -330.0
+	_desk_dock.offset_right = 330.0
 	_desk_dock.add_theme_stylebox_override(
 		"panel",
 		ThemeHelper.make_panel_style(Color(0.075, 0.086, 0.106, 0.80), Color(0.35, 0.31, 0.24, 0.85), 0, 1, 4)
 	)
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
+	hb.add_theme_constant_override("separation", 5)
 	_desk_dock.add_child(hb)
 
 	var items: Array[Dictionary] = [
+		{"id": "QUANTLAB", "label": "Quant Lab (0/6)"},
 		{"id": "MARKETS", "label": "PC: Quotes"},
 		{"id": "TRADE", "label": "PC: Order"},
-		{"id": "DESK", "label": "In-Tray: Paper Dossier"},
-		{"id": "PORTFOLIO", "label": "Phone: Risk Ledger"},
+		{"id": "DESK", "label": "In-Tray: Dossier"},
+		{"id": "PORTFOLIO", "label": "Phone: Ledger"},
 	]
 	for it: Dictionary in items:
 		var tab_id: String = String(it["id"])
@@ -475,6 +507,8 @@ func _get_view_node(tab_id: String) -> Control:
 			return _desk_view
 		"PORTFOLIO":
 			return _portfolio_view
+		"QUANTLAB":
+			return _quant_lab_view
 		_:
 			return _markets_view
 
@@ -485,6 +519,7 @@ func _set_active_view_nodes(tab_id: String) -> void:
 	_trade_view.visible = (tab_id == "TRADE")
 	_desk_view.visible = (tab_id == "DESK")
 	_portfolio_view.visible = (tab_id == "PORTFOLIO")
+	_quant_lab_view.visible = (tab_id == "QUANTLAB")
 
 	match tab_id:
 		"MARKETS":
@@ -540,7 +575,12 @@ func _refresh_hud(_force: bool = false) -> void:
 		if String(deal["status"]) == "CERTS_ISSUED":
 			ready_certs += 1
 	var dock_desk_btn: Button = _dock_buttons["DESK"]
-	dock_desk_btn.text = "In-Tray: Dossier (%d)" % ready_certs if ready_certs > 0 else "In-Tray: Paper Dossier"
+	dock_desk_btn.text = "In-Tray (%d)" % ready_certs if ready_certs > 0 else "In-Tray: Dossier"
+
+	var cert_n: int = _quant_lab_view.get_certified_count()
+	_pc_btn_quant.text = "QuantLab.exe (%d/6)" % cert_n
+	var dock_q_btn: Button = _dock_buttons["QUANTLAB"]
+	dock_q_btn.text = "Quant Lab (%d/6)" % cert_n
 
 	_update_speed_styles()
 

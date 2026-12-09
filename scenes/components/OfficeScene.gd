@@ -95,6 +95,13 @@ var _hotspots: Array[Dictionary] = [
 		"zoom": 1.0,
 	},
 	{
+		"id": "QUANTLAB",
+		"label": "CORKBOARD — Quant Lab (6-Module Course)",
+		"rect": Rect2(0.435, 0.060, 0.215, 0.245),
+		"focus": Vector2(0.490, 0.320),
+		"zoom": 1.56,
+	},
+	{
 		"id": "LAMP",
 		"label": "BRASS LAMP — Toggle Light",
 		"rect": Rect2(0.010, 0.095, 0.180, 0.330),
@@ -159,7 +166,7 @@ func _animate_camera(target_focus: Vector2, target_zoom: float, duration: float)
 
 func _animate_hand_for_action(action_id: String) -> void:
 	match action_id:
-		"MARKETS", "TRADE":
+		"MARKETS", "TRADE", "QUANTLAB":
 			# Hands move to keyboard & mouse and type briskly
 			_typing_timer = 0.75
 			_reach_left_hand(LEFT_HOME_UV + Vector2(0.05, -0.05), 0.05, 0.16, false)
